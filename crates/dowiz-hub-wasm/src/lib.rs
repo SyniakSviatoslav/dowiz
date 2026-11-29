@@ -47,6 +47,13 @@ pub mod decide_abi;
 /// Sheaf S2: the kitchen tablet's writer over `dowiz_hub::glue::tablet` (`--features tablet`).
 #[cfg(feature = "tablet")]
 pub mod tablet;
+#[cfg(any(feature = "tablet", feature = "journal"))]
+mod host;
+/// The device's signed journal: dowiz's record bodies beside einfile-web's `ew_j_*` (`--features journal`).
+#[cfg(feature = "journal")]
+pub mod journal;
+#[cfg(feature = "journal")]
+pub mod journal_abi;
 
 use einstore::evlog::EvLog;
 use einstore::kv::{Kv, FNV_OFFSET, FNV_PRIME};

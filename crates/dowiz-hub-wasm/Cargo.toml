@@ -32,7 +32,14 @@ description = "The einfile image FORMAT inside wasm32: einstore's reader as a st
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557" }
+einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879" }
+# THE DEVICE'S SIGNED JOURNAL, behind `journal` and OFF by default: einfile-web's `Journal` and its
+# `ew_j_*` C ABI (MIT OR Apache-2.0, the library's own write path, ML-DSA-65 over fips204, no clock and
+# no entropy inside), and `src/journal.rs`'s record bodies over `dowiz_hub::journal`. Verify the default
+# stays clean: `cargo tree -e no-dev | grep -c einfile-web` -> 0.
+einfile-web = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879", optional = true }
+# dowiz-hub's own money and order types, already in the graph `dowiz-hub` brings (zero dependencies).
+dowiz-core = { path = "../dowiz-core", optional = true }
 # THE ROOM'S DECIDERS (D7 phase 1), behind `decide` and OFF by default, so the
 # reader above stays the few KB `bytes.baseline` ratchets. With it the module
 # exports `bw_amend` / `bw_pay`: the same `dowiz_hub::room` code the Worker's
@@ -54,6 +61,7 @@ decide = ["dep:dowiz-hub", "dep:serde_json"]
 # `bw_tab_rebase`; `tablet.sh` builds it apart into `target/tablet/` and promotes it with the
 # digest of its sources. Verify the default stays clean: `cargo tree -e no-dev | grep -c "dowiz-hub v"` -> 0.
 tablet = ["dep:dowiz-hub", "dep:serde_json"]
+journal = ["dep:dowiz-hub", "dep:einfile-web", "dep:dowiz-core"]
 # THE NODE-KEY READER'S EXPORT (DG2), OFF by default. `src/nodekey.rs` is always
 # compiled and natively tested; this feature only makes `bw_key` a wasm export.
 # It exports the three fixture frames of `fixtures/key.expected` and nothing a
@@ -73,6 +81,10 @@ verify = ["dep:qrcodegen"]
 # which only wasm-bindgen's catch wrappers need. `panic = "abort"` because a
 # refusal is a status code here, never an unwind, and an unwinder is ~20 KB of
 # wasm nobody would call.
+# ML-DSA-65 at opt-level 0 is seconds per signature (the journal tests seal).
+[profile.dev.package.fips204]
+opt-level = 2
+
 [profile.release]
 opt-level = "z"
 lto = true

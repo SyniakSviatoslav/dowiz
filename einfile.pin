@@ -2,6 +2,6 @@
 # tools/gates/einfile-pin.sh holds every Cargo.toml and Cargo.lock to it. To move the pin: change rev (and
 # version, crates), then the `rev` of every einfile dependency, then `cargo update -p <crate>` in each crate.
 repo = https://github.com/SyniakSviatoslav/Einfile
-rev = 56a8846f50e0fcab0b0191caedb74d7230320557
+rev = eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879
 version = 0.1.0
-crates = einfile-crc einfile-ffi einfile-image einfile-io einfile-kv einfile-log einfile-log-kani einfile-reader einfile-sig-mldsa einfile-sync einstore
+crates = einfile-crc einfile-ffi einfile-image einfile-io einfile-kv einfile-log einfile-log-kani einfile-reader einfile-sig-mldsa einfile-sync einfile-web einstore

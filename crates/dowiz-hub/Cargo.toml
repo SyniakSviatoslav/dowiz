@@ -12,7 +12,7 @@ path = "src/lib.rs"
 [dependencies]
 # The store. Zero dependencies of its own, and it builds for wasm32. From einfile at the rev `einfile.pin`
 # names (tools/gates/einfile-pin.sh holds every einfile dependency to it).
-einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557" }
+einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879" }
 # SHA-256 only. HMAC and PBKDF2 are built on it in `crypto.rs` rather than
 # pulled in, because `hmac` and `argon2` are outside native-spa-server's
 # zero-dep allowlist and that gate may only shrink. See that module's header
@@ -44,7 +44,7 @@ lz4_flex = { version = "=0.14.0", default-features = false, features = ["alloc",
 # THE SEAL'S SIGNATURE (W-MG-SIG, 2026-11-01): `DeviceKey` and `MlDsa65` come from this crate, over
 # `fips204`, so the hub runs exactly what a stranger under MIT runs. The DECART is in its Cargo.toml.
 # `dowiz_core::pq::dsa` stays for mesh, envelopes, the price root, and as the oracle in tests.
-einfile-sig-mldsa = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557" }
+einfile-sig-mldsa = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879" }
 
 [features]
 # `anchor-live` (W-MG-M6b, default OFF): the LIVE side of level-1 anchors --
@@ -69,7 +69,7 @@ shred = []
 
 # K-T1 under real seals (`tests/k_t1_tail.rs`) needs the tail door; the Worker's graph does not get it.
 [dev-dependencies]
-einfile-log = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557", features = ["sync"] }
+einfile-log = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879", features = ["sync"] }
 # ML-DSA-65 at opt-level 0 is seconds per signature, and these tests seal hundreds of times.
 [profile.dev.package.fips204]
 opt-level = 2

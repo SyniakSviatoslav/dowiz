@@ -12,9 +12,9 @@ publish = false
 [workspace]
 
 [dependencies]
-einfile-image = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557" }
+einfile-image = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879" }
 # `tree` (W-ES-P8D): this native reader reads KV v4 and writes the kv4* fixtures.
-einfile-kv = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557", features = ["tree"] }
+einfile-kv = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879", features = ["tree"] }
 
 [profile.release]
 opt-level = 3

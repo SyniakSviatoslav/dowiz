@@ -26,6 +26,7 @@
 //! `next` empty is the kitchen ack; otherwise one of the four bumps (`orders::NEXT`).
 
 use crate::abi::NULL_ARG;
+use crate::host::{bytes, give, text};
 use dowiz_hub::crypto::{hex, unhex};
 use dowiz_hub::glue::merge::Entry;
 use dowiz_hub::glue::orders::Rail;
@@ -134,31 +135,6 @@ pub fn order_rail_json(rail: &str, orders: &str, sent: usize) -> Result<String, 
 /// ORDER TAIL: the request body for `POST /api/staff/orders/glue`, without the venue.
 pub fn order_tail_json(rail: &str, ctx: &str) -> Result<String, (i32, String)> {
     Ok(json!({"ctx": ctx, "tail": rail_of(rail)?.queue}).to_string())
-}
-
-/// `ptr..ptr+len` as a slice; an empty one may be null.
-unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
-    if len == 0 {
-        return Some(&[]);
-    }
-    (!ptr.is_null()).then(|| core::slice::from_raw_parts(ptr, len))
-}
-
-unsafe fn text<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
-    core::str::from_utf8(bytes(ptr, len)?).ok()
-}
-
-/// Hand `answer` to the host through `out`, and return `status`.
-unsafe fn give(out: *mut usize, r: Result<(Vec<u8>, i32), (i32, String)>) -> i32 {
-    let (answer, status) = match r {
-        Ok(v) => v,
-        Err((code, words)) => (words.into_bytes(), code),
-    };
-    let len = answer.len();
-    let ptr = if len == 0 { core::ptr::null_mut() } else { Box::into_raw(answer.into_boxed_slice()) as *mut u8 };
-    *out = ptr as usize;
-    *out.add(1) = len;
-    status
 }
 
 /// # Safety

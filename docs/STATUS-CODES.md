@@ -53,14 +53,23 @@ from the C ABI's database layer (open, recovery, writes). Nothing else may be gi
 | 58 | `UNSUPPORTED` | this build cannot do that | C ABI |
 | 59 | `PANIC` | a panic caught at the boundary | C ABI |
 | 60 | `OTHER` | a `Refusal` variant newer than the ABI | C ABI |
-| 70 | `NOT_OPEN` | a call with no image open | einfile-reader ABI, never a read |
+| 70 | `NOT_OPEN` | a call with no image open (einfile-web: no journal open) | einfile-reader ABI, einfile-web ABI, never a read |
 | 71 | `NOT_FOUND` | the key is not in the image | einfile-reader ABI, never a read |
 | 73 | `OUT_OF_RANGE` | a log index past its length | einfile-reader ABI, never a read |
-| 74 | `NOT_A_DOC` | `bw_counts` against a KV or a log (W-MG-M5) | einfile-reader ABI, never a read |
+| 74 | `NOT_A_DOC` | `bw_counts` against a KV or a log (W-MG-M5), or `ew_j_open` of one | einfile-reader ABI, einfile-web ABI, never a read |
 | 75 | `CUT_UNDECLARED` | a DOC's log segment (a SEG under the root: records that left the file) is named by no TRUNCATE record on the kept chain -- the file is whole, the cut is undeclared (W-MG-M3 rule, FORMAT §9.4). A status of `verify`, never of the open: the open line stays `doc status=0 n=<records> root=<log fold>`, the next line reads `verify status=75` with no counter, and the exit code is 75 (FORMAT §9.0); at the ABI `bw_open` 0, `bw_verify(1)` 75, `bw_counts` -75. | einfile-reader, ein-verify.py, einfile-io `docverify`, C ABI |
 | 76 | `UNPINNED` | the embedded reader's sha256 is not the one this `read.mjs` pins: it is not run; the file agreeing with itself is not a verify | `examples/read.mjs`, host only |
 | 77 | `MODULE_REFUSED` | the embedded module has an import, a start section, or no bounded memory | `examples/read.mjs`, host only |
 | 78 | `HOST_FAILED` | the host stopped the reader, or could not read the file | `examples/read.mjs`, `ein-verify.mjs`, `ein-verify.py` |
+| 80 | `NO_KEY` | a key call (`ew_public_key`, `ew_actor_id`, `ew_sign`) before `ew_key` loaded a seed | einfile-web ABI, never a read |
+| 81 | `UNKNOWN_ACTOR` | `ew_j_append`: the file holds no key for this device, so nothing could check its seal | einfile-web ABI, never a read |
+| 82 | `REVOKED` | `ew_j_append`: this device's key is revoked at the seq the tap would take | einfile-web ABI, never a read |
+| 83 | `BAD_MESSAGE` | `ew_j_on`, `ew_j_write_tail`, `ew_j_read_tail`: bytes that are no session message or no `.eintail` (short, trailing, a wrong mark, a bad sum) | einfile-web ABI, never a read |
+| 84 | `OVER_BUDGET` | a message past `Budget::device()` | einfile-web ABI, never a read |
+| 85 | `EXPIRED` | `ew_j_read_tail` after the time the tail's sender gave it | einfile-web ABI, never a read |
+| 86 | `FOREIGN_ROOT` | the peer's file names other genesis keys: not this document. In a step, the refusal sent to the peer | einfile-web ABI, never a read |
+| 87 | `FORK` | one device, two histories (a restored image): the peer holds another record at one of our seqs | einfile-web ABI, never a read |
+| 90 | `JOURNAL` | a journal record body dowiz's codec refuses (`dowiz_hub::journal::codec::Refused`, its words handed over); rows 70-87 reach dowiz-hub-wasm's `bw_j_*`, the same calls as einfile-web's `ew_j_*` | dowiz-hub-wasm `--features journal`, never a read |
 
 **DOC (W-MG-M5, FORMAT §9.4-9.5).** The five conformance readers keep answering 12 on `doc.store` (they
 refuse by name, as §2 row 12 says). The two ONE-FILE readers of `tools/verify` -- `ein-verify.mjs`

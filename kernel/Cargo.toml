@@ -163,7 +163,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 # the runtime is Tokio (also gated) to drive the async pool from the
 # synchronous `MemoryStore` trait boundary.
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio-rustls"], optional = true }
-einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557", optional = true }
+einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "eb0b5bbc9f6d5eeddaca8858aea0c14853c2c879", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 # PQ subsystem deps — OPTIONAL, only linked under the `pq` feature. `aes-gcm` and
 # `curve25519-dalek` were RETIRED from the runtime graph (hand-rolled in dowiz_core).
