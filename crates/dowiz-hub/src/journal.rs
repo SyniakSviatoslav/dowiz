@@ -18,6 +18,10 @@
 //! stay online because they can owe a guest money back. A cancel verb with its own pinned bytes is
 //! a later change, once roles are written by the hub.
 pub mod codec;
+pub mod conflict;
+pub mod fold;
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod tests;
 
