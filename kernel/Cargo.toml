@@ -65,9 +65,9 @@ pgrust = ["dep:sqlx", "dep:tokio"]
 # `einstore` is the OPTIONAL einstore-backed adapter for the living-memory store --
 # the same `MemoryStore` contract `pgrust` implements against a Postgres `kv`
 # table, but backed by einstore's own object store: one file, no SQL, no server.
-# OFF by default so the kernel stays pure-`std`; it pulls exactly one path
-# dependency, `einstore`, which itself has ZERO external dependencies (since
-# W-ES-P1 its code lives in the path crates einfile-image/-kv/-log/-io) and so does not
+# OFF by default so the kernel stays pure-`std`; it pulls exactly one
+# dependency, `einstore` (einfile at the rev `einfile.pin` names), which itself has ZERO external
+# dependencies (its code lives in the crates einfile-image/-kv/-log/-io) and so does not
 # widen the graph the way sqlx/tokio do. Not in the `wasm` chain.
 einstore = ["dep:einstore"]
 # `pq` — KAT-gated post-quantum crypto core (ML-DSA-65 / ML-KEM-768 / X25519 /
@@ -163,7 +163,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 # the runtime is Tokio (also gated) to drive the async pool from the
 # synchronous `MemoryStore` trait boundary.
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio-rustls"], optional = true }
-einstore = { path = "../crates/einstore", optional = true }
+einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 # PQ subsystem deps — OPTIONAL, only linked under the `pq` feature. `aes-gcm` and
 # `curve25519-dalek` were RETIRED from the runtime graph (hand-rolled in dowiz_core).

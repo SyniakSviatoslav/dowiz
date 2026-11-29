@@ -32,7 +32,7 @@ description = "The einfile image FORMAT inside wasm32: einstore's reader as a st
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-einstore = { path = "../einstore" }
+einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557" }
 # THE ROOM'S DECIDERS (D7 phase 1), behind `decide` and OFF by default, so the
 # reader above stays the few KB `bytes.baseline` ratchets. With it the module
 # exports `bw_amend` / `bw_pay`: the same `dowiz_hub::room` code the Worker's

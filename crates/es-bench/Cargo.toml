@@ -21,12 +21,12 @@ competitors = ["dep:redb", "dep:heed", "dep:rusqlite"]
 mldsa = ["dep:einfile-sig-mldsa", "einfile-io/doc"]
 
 [dependencies]
-einstore = { path = "../einstore" }
+einstore = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557" }
 # W-ES-P8C: the `einfile4` adapter needs KV v4, which is behind einfile-io's `tree` feature (off by
-# default until P8d). A direct path dependency only to turn the feature on (cargo unifies it).
-einfile-io = { path = "../einfile-io", features = ["tree"] }
+# default until P8d). A direct dependency only to turn the feature on (cargo unifies it).
+einfile-io = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557", features = ["tree"] }
 libc = "0.2"
-einfile-sig-mldsa = { path = "../einfile-sig-mldsa", optional = true }
+einfile-sig-mldsa = { git = "https://github.com/SyniakSviatoslav/Einfile", rev = "56a8846f50e0fcab0b0191caedb74d7230320557", optional = true }
 redb = { version = "=4.4.0", optional = true }
 heed = { version = "=0.22.1", optional = true }
 rusqlite = { version = "=0.41.1", features = ["bundled"], optional = true }

@@ -13,10 +13,12 @@ dependencies = [
 [[package]]
 name = "einfile-crc"
 version = "0.1.0"
+source = "git+https://github.com/SyniakSviatoslav/Einfile?rev=56a8846f50e0fcab0b0191caedb74d7230320557#56a8846f50e0fcab0b0191caedb74d7230320557"
 
 [[package]]
 name = "einfile-image"
 version = "0.1.0"
+source = "git+https://github.com/SyniakSviatoslav/Einfile?rev=56a8846f50e0fcab0b0191caedb74d7230320557#56a8846f50e0fcab0b0191caedb74d7230320557"
 dependencies = [
  "einfile-crc",
 ]
@@ -24,6 +26,7 @@ dependencies = [
 [[package]]
 name = "einfile-kv"
 version = "0.1.0"
+source = "git+https://github.com/SyniakSviatoslav/Einfile?rev=56a8846f50e0fcab0b0191caedb74d7230320557#56a8846f50e0fcab0b0191caedb74d7230320557"
 dependencies = [
  "einfile-image",
 ]
