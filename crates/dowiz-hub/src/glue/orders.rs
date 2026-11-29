@@ -77,7 +77,8 @@ pub enum Bad {
     TooLong { pos: usize },
 }
 
-fn plain(s: &str, max: usize) -> bool {
+/// An id a device may send: 1..=`max` bytes of `[A-Za-z0-9._-]` (op lines and journal bodies).
+pub(crate) fn plain(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
 }
 
