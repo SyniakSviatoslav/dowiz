@@ -35,8 +35,13 @@ FIX="$ROOT/crates/dowiz-hub-wasm/fixtures"
 PHONE="+355691111111"
 say() { echo "maingoal: $*"; }
 
+# The library's own tools (the two one-file verifiers, read.mjs, the format text) come from the einfile
+# checkout at the pin; MAINGOAL_EIN points at another copy of that layout (the proof's scratch root).
+EIN="${MAINGOAL_EIN:-$(sh "$HERE/einfile-root.inc" "$ROOT")}" || { say "REFUSED no einfile checkout at the pin"; exit 2; }
+
+# einfile's sources enter by the pinned rev in crates/dowiz-hub/Cargo.lock.
 stamp_text() {
-  src=$(cd "$ROOT/crates" && find einfile-crc einfile-image einfile-kv einfile-log einfile-io einstore einfile-sig-mldsa dowiz-core dowiz-hub \
+  src=$(cd "$ROOT/crates" && find dowiz-core dowiz-hub \
     -type d -name target -prune -o -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -print \
     | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
   bins=$(cd "$BIN" && sha256sum $BINS 2>/dev/null | sha256sum | cut -d' ' -f1)
@@ -79,7 +84,7 @@ clean() { d=$1; shift; (cd "$d" && env -i PATH="$P" "$@"); }
 field() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
 
 # THE READER the archive embeds: the COMMITTED one, out of ein-verify.mjs, against its own digest
-python3 -I - "$ROOT/tools/verify/ein-verify.mjs" "$DEV/reader.wasm" <<'PY' || { say "RED cannot take the reader out of ein-verify.mjs"; exit 1; }
+python3 -I - "$EIN/tools/verify/ein-verify.mjs" "$DEV/reader.wasm" <<'PY' || { say "RED cannot take the reader out of ein-verify.mjs"; exit 1; }
 import base64, hashlib, re, sys
 t = open(sys.argv[1]).read()
 w = base64.b64decode(re.search(r'^const WASM_B64 = "([^"]*)";$', t, re.M).group(1))
@@ -89,7 +94,7 @@ open(sys.argv[2], "wb").write(w)
 PY
 READER_SHA=$(sha256sum "$DEV/reader.wasm" | cut -d' ' -f1)
 for b in $BINS; do cp "$BIN/$b" "$DEV/" || exit 1; done
-cp "$ROOT/docs/FORMAT-EINFILE-v2.md" "$DEV/format.md"
+cp "$EIN/docs/FORMAT.uk.md" "$DEV/format.md"
 
 # ── (a) THE DEVICE ───────────────────────────────────────────────────────────────────────────
 SEED=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')
@@ -113,7 +118,7 @@ done
 
 # ── (b) THE THIRD PARTY: the files, the public keys, no repo ─────────────────────────────────
 for f in doc_verify anchor; do cp "$BIN/$f" "$AUD/"; done
-cp "$ROOT/tools/verify/ein-verify.py" "$ROOT/tools/verify/ein-verify.mjs" "$ROOT/examples/read.mjs" "$AUD/"
+cp "$EIN/tools/verify/ein-verify.py" "$EIN/tools/verify/ein-verify.mjs" "$EIN/examples/read.mjs" "$AUD/"
 cp "$DEV/hub.sealed" "$DEV/history.sealed" "$DEV/archive.store" "$AUD/"
 PPK=$(cat "$DEV/platform.pk"); ACTOR=$(cat "$DEV/device.actor")
 THEIRS=$(python3 -I -c 'import hashlib,sys;print(hashlib.sha256(bytes.fromhex(open(sys.argv[1]).read())).hexdigest())' "$DEV/device.pk")
@@ -186,7 +191,7 @@ case "$l" in *"seals_ok=0 "*"DOES NOT HOLD") kills=$((kills + 1)); say "KILL (b)
 [ "$fail" = "$before" ] && { held=$((held + 1)); say "SCENARIO (b) held: signatures by doc_verify and anchor, structure by python and node, every shared counter equal"; }
 
 # ── (c) A CLEAN NODE READS THE ARCHIVE WITH THE READER INSIDE IT ─────────────────────────────
-cp "$ROOT/examples/read.mjs" "$AUD/archive.store" "$NOD/"
+cp "$EIN/examples/read.mjs" "$AUD/archive.store" "$NOD/"
 before=$fail
 or=$(clean "$NOD" node ./read.mjs ./archive.store 2>&1); rc=$?
 printf '%s\n' "$or" | grep -E '^(embedded reader|verify|anchor|doc status)' | cut -c1-150 | sed 's/^/maingoal: read.mjs | /'

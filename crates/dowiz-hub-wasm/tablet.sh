@@ -18,10 +18,13 @@
 # .rs. Out: tests.rs and *_tests.rs (every `mod` of one is under cfg(test), checked 2026-11-01) and
 # dowiz-core's KAT vectors (read by tests only). A missing input is a refusal, never a smaller digest.
 #
+# EINFILE IS NOT A PATH CRATE: it comes from git at the rev einfile.pin names, so its source enters the
+# digest through that rev in Cargo.lock, and its checkout is remapped to /einfile (tools/gates/einfile-root.inc).
+#
 # THE SAME SOURCE IS THE SAME BYTES, IN ANY DIRECTORY. Two inputs moved with the tree. The remap takes
-# the box's paths out of the panic strings: this repo and the cargo registry, both, or the module
-# ships /root/lanes/... and /root/.cargo/... The wrapper is tools/verify/rustc-stable-id.sh, the one
-# the MIT reader uses, not a copy: this crate's path dependencies sit outside its one-crate workspace,
+# the box's paths out of the panic strings: this repo, the einfile checkout and the cargo registry, all
+# three, or the module ships /root/lanes/... and /root/.cargo/... The wrapper is rustc-stable-id.sh beside
+# this script (einfile's tools/verify carries the same file): this crate's path dependencies sit outside its one-crate workspace,
 # so cargo hashes their absolute path into `-C metadata` (see that file). Its header says one crate of
 # each name; this graph has two `syn`, under serde_derive and zeroize_derive. They are harmless here:
 # a proc macro's dependencies never reach the crate that uses it, and were they ever to meet, rustc
@@ -30,7 +33,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 OUT="$ROOT/workers/api/public/room/canvas"
-WRAP=tools/verify/rustc-stable-id.sh
+WRAP=crates/dowiz-hub-wasm/rustc-stable-id.sh
 
 die() { echo "tablet.sh: $*" >&2; exit 2; }
 path_crates() {
@@ -60,11 +63,12 @@ REG="${CARGO_HOME:-$HOME/.cargo}/registry/src"
 # The pin is the compiler: a bump must rebuild with the new one, not re-record the old one.
 TC=$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' "$ROOT/rust-toolchain.toml"); [ -n "$TC" ] || die "no channel in rust-toolchain.toml"
 [ -x "$ROOT/$WRAP" ] || die "$WRAP is missing or not executable"
+EIN=$(sh "$ROOT/tools/gates/einfile-root.inc" "$ROOT") || die "no einfile checkout at the pin"
 before=$(digest)
 cd "$HERE"
 # CARGO_ENCODED_RUSTFLAGS would silently win over RUSTFLAGS and a second wrapper would stack on this one.
 unset CARGO_ENCODED_RUSTFLAGS RUSTC_WORKSPACE_WRAPPER
-CARGO_INCREMENTAL=0 RUSTC_WRAPPER="$ROOT/$WRAP" RUSTFLAGS="--remap-path-prefix=$ROOT=/dowiz --remap-path-prefix=$REG=/cargo/registry/src" \
+CARGO_INCREMENTAL=0 RUSTC_WRAPPER="$ROOT/$WRAP" RUSTFLAGS="--remap-path-prefix=$ROOT=/dowiz --remap-path-prefix=$EIN=/einfile --remap-path-prefix=$REG=/cargo/registry/src" \
   "$CARGO" "+$TC" build --offline --locked --release --features tablet --target wasm32-unknown-unknown --target-dir "$TDIR"
 WASM="$TDIR/wasm32-unknown-unknown/release/dowiz_hub_wasm.wasm"
 [ -s "$WASM" ] || { echo "tablet.sh: no module at $WASM"; exit 1; }

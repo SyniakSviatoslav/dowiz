@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The price-proof oracle (LV-PCD-C, AC-LV-PCD-03): the SECOND reader of a receipt certificate,
 written from docs/design/SPEC-PCD-2026-10-27.md and RFC 9162 §2.1, sharing no code with the Rust
-(crates/einstore/src/merkle.rs), the wasm32 (src/verify.rs) or the bebop (prelude/merkle.bp)
+(einfile crates/einstore/src/merkle.rs), the wasm32 (src/verify.rs) or the bebop (prelude/merkle.bp)
 readers. hashlib's sha256 is the only borrowed piece.
 
     python3 oracle_verify.py <name> <cert>   -> `verify <name> status=<s> root=<hex>`

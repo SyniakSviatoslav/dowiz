@@ -2,7 +2,7 @@
 """The fourth reader: a KV image folded in Python, or key frames hashed.
 
 Nothing here is imported from the Rust side or from bebop; the layout is the
-one `crates/einstore/src/lib.rs:1-22` and `kv.rs:1-10` document, re-derived
+one einfile `crates/einstore/src/lib.rs:1-22` and `kv.rs:1-10` document, re-derived
 so that a defect in either implementation cannot be inherited. Prints
 `kv status=<n> n=<count> root=<fold>` in the harness's shape; a refusal is a
 non-zero status and a non-zero exit.
@@ -213,7 +213,7 @@ def kv_entries(cells, n, root):
     if not all(crc_ok(o) for o in [root] + arrays):
         return 10, None
 
-    # W-DELTA (v3): the chain, newest first, every claim checked (crates/einstore/src/kv/delta.rs
+    # W-DELTA (v3): the chain, newest first, every claim checked (einfile crates/einfile-kv/src/delta.rs
     # chain_in), re-derived here from the format, not from the Rust.
     chain = []
     if ver == 3:
@@ -427,7 +427,7 @@ def main(path):
     return 0
 
 
-# --- PROJ kinds 3 and 4 (LV-INC-A, crates/einstore/src/proj/kinds.rs header), re-derived ---------
+# --- PROJ kinds 3 and 4 (LV-INC-A, einfile crates/einstore/src/proj/kinds.rs header), re-derived ---------
 # OUTB [value, count, nbytes, bytes 8/cell]: value = FNV-1a 64 of the bytes. OUTZ [value, count, m, w,
 # (c0..c(w-1), weight) x m]: value = FNV-1a 64 over each row's cells and weight as LE8, rows ascending.
 # Both print `proj status=0 n=<root cell 0> root=<what THIS reader derives from the input> memo=<value>`;

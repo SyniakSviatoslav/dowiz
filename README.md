@@ -20,8 +20,8 @@ Live today: **Dubin & Sushi, Durrës** at `sushi-durres.dowiz.org` (the same ven
 `dubin-sushi.dowiz.org`), with 165 dishes in Albanian, English and Ukrainian, delivery, pickup and
 dine-in. The platform's landing page and waiting list are at `dowiz.org`. Open source under
 AGPL-3.0; trademark terms in [`TRADEMARK.md`](TRADEMARK.md), contribution terms in [`DCO`](DCO).
-The embedded store crates (`crates/einfile-*` and `crates/einstore`) are MIT OR Apache-2.0:
-see [`crates/einstore/README.md`](crates/einstore/README.md).
+The embedded store is [einfile](https://github.com/SyniakSviatoslav/Einfile) (MIT OR Apache-2.0),
+taken at the one revision [`einfile.pin`](einfile.pin) names.
 
 ---
 
@@ -205,7 +205,7 @@ sequenceDiagram
 The images a venue owns include `log`, `catalog`, `settings`, `posts`, `stock`, `people`,
 `consent`, `bookings`, `ledger`, `till`, `outbox`, `idem`, `inbox`, `threads`, `campaign`,
 `rails`, `audit`, `i18n` and `ops` (constants `IMAGE_*` under `workers/api/src/`). The format:
-`crates/einstore` (Rust, zero dependencies), `crates/dowiz-hub-wasm` (the same reader in wasm32),
+einfile's `einstore` (Rust, zero dependencies), `crates/dowiz-hub-wasm` (the same reader in wasm32),
 and `bebop-lang/` (the language the format came from).
 
 ### Order lifecycle (the kernel's state machine)
@@ -304,7 +304,7 @@ There is no cargo workspace: each crate is standalone and is entered with `cd`.
 | `workers/api/` | the Cloudflare Worker (Rust), its Durable Object (`hubdo.rs`), and `public/`, the browser apps |
 | `crates/dowiz-core/` | the kernel: order and booking state machines, money, tax, PQ primitives, ports |
 | `crates/dowiz-hub/` | one venue's images as pure logic: order log, tables, capabilities, consent, forget, stock, room deciders |
-| `crates/einstore/`, `crates/dowiz-hub-wasm/` | the einfile format in Rust and its wasm32 reader with the four-reader gate |
+| `einfile.pin`, `crates/dowiz-hub-wasm/` | the einfile revision dowiz builds on, and its wasm32 reader with the four-reader gate |
 | `kernel/` | `dowiz-kernel`, the std facade over `dowiz-core`, with benches and examples |
 | `bebop-lang/` | the bebop language: self-hosting compiler, seed, standard modules, oracles |
 | `tools/gates/` | the code-quality gates and their mutation proofs; `run-all.sh` runs them all |

@@ -10,7 +10,8 @@
 #   python    crates/dowiz-hub-wasm/oracle.py, from the bytes alone
 #   bebop.bin selfhost/std/kv.bp compiled by bebop.bin (AArch64 only: elsewhere NOT MEASURED, said
 #             so, never counted as agreement); exit codes mapped by docs/STATUS-CODES.md
-#   ffi       crates/einfile-ffi's C ABI through bindings/python/einstore.py (Verify::Reachable)
+#   ffi       einfile's crates/einfile-ffi C ABI through its bindings/python/einstore.py (Verify::Reachable),
+#             both from the einfile checkout at the pin (tools/gates/einfile-root.inc)
 #
 # value fixtures   : status=0 and n= and root= must all match
 # refusal fixtures : status= must match on every reader (n/root are not compared)
@@ -64,14 +65,15 @@ fail=0
 
 CONF="$W/target/conform/release/einfile-conform"
 WASM="$W/target/wasm32-unknown-unknown/release/dowiz_hub_wasm.wasm"
-LIB="$ROOT/crates/einfile-ffi/target/release/libeinfile_ffi.so"
+EIN=$(sh "$ROOT/tools/gates/einfile-root.inc" "$ROOT") || { say "RED no einfile checkout at the pin"; exit 1; }
+LIB="$W/target/ffi/release/libeinfile_ffi.so"
 if [ "$BUILD" = 1 ]; then
   (cd "$FIX/conform" && "$CARGO" build --release --offline --target-dir "$W/target/conform") > "$SCRATCH/b1.txt" 2>&1 \
     || { say "RED native build failed -- $(grep -m1 '^error' "$SCRATCH/b1.txt")"; exit 1; }
-  (cd "$ROOT/crates/einfile-ffi" && "$CARGO" build --release --offline) > "$SCRATCH/b2.txt" 2>&1 \
+  (cd "$EIN/crates/einfile-ffi" && "$CARGO" build --release --offline --target-dir "$W/target/ffi") > "$SCRATCH/b2.txt" 2>&1 \
     || { say "RED ffi build failed -- $(grep -m1 '^error' "$SCRATCH/b2.txt")"; exit 1; }
   # the same remap gate.sh uses, so the byte count is the code's and not the checkout path's
-  (cd "$W" && RUSTFLAGS="--remap-path-prefix=$ROOT=/dowiz" "$CARGO" build --release --target wasm32-unknown-unknown --offline) > "$SCRATCH/b3.txt" 2>&1 \
+  (cd "$W" && RUSTFLAGS="--remap-path-prefix=$ROOT=/dowiz --remap-path-prefix=$EIN=/einfile" "$CARGO" build --release --target wasm32-unknown-unknown --offline) > "$SCRATCH/b3.txt" 2>&1 \
     || { say "RED wasm32 build failed -- $(grep -m1 'error' "$SCRATCH/b3.txt")"; exit 1; }
 fi
 if [ -f "$WASM" ]; then
@@ -95,7 +97,7 @@ fi
 
 # one reader over one image -> `status=<s> n=<n> root=<r>` (or a line naming why it could not)
 ffi_read() {
-  EIN_FFI_LIB="$LIB" python3 -I - "$ROOT" "$1" <<'PY'
+  EIN_FFI_LIB="$LIB" python3 -I - "$EIN" "$1" <<'PY'
 import os, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "bindings", "python"))
 import einstore as bs
@@ -212,7 +214,7 @@ fi
 
 if [ "$LAZY" = 1 ]; then
   if [ ! -f "$LIB" ]; then say "RED --lazy: the C ABI library is absent ($LIB)"; fail=1; else
-  lz=$(EIN_FFI_LIB="$LIB" python3 -I - "$ROOT" "$FIX/kv4old.store" "$FIX/kv4deep.store" <<'PY' 2>&1
+  lz=$(EIN_FFI_LIB="$LIB" python3 -I - "$EIN" "$FIX/kv4old.store" "$FIX/kv4deep.store" <<'PY' 2>&1
 import os, sys
 sys.path.insert(0, os.path.join(sys.argv[1], "bindings", "python"))
 import einstore as bs

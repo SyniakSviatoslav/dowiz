@@ -29,7 +29,8 @@ HARD=300
 # adds the tests a split was done FOR, and the way out of that is always to
 # write fewer tests. Free to adopt today -- the longest `tests.rs` in scope is
 # 200 lines -- and it stays free forever, which is the point.
-sizes=$(find workers/api/src crates/dowiz-hub/src crates/einstore/src crates/einfile-image/src crates/einfile-kv/src crates/einfile-log/src crates/einfile-io/src crates/einfile-sig-mldsa/src -name '*.rs' \
+# einfile's sources are einfile's (its own file-size.sh holds them at the pin).
+sizes=$(find workers/api/src crates/dowiz-hub/src -name '*.rs' \
   ! -name 'tests.rs' -exec wc -l {} + | grep -v ' total$')
 over=$(printf '%s\n' "$sizes" | awk -v h="$HARD" '$1>h' | wc -l | tr -d ' ')
 worst=$(printf '%s\n' "$sizes" | awk '{print $1}' | sort -rn | head -1)

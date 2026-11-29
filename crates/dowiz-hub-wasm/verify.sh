@@ -22,7 +22,11 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE"
 CARGO="${CARGO:-$HOME/.cargo/bin/cargo}"
 REPO=$(cd ../.. && pwd)
-WFLAGS="--remap-path-prefix=$REPO=/dowiz"
+# einfile comes from git at the pin and qrcodegen from the registry: both are mapped like the repo, or the
+# module ships a box path (it shipped /root/.cargo/registry/... until the registry was mapped too).
+EIN=$(sh "$REPO/tools/gates/einfile-root.inc" "$REPO") || { echo "verify: RED no einfile checkout at the pin"; exit 1; }
+REG="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+WFLAGS="--remap-path-prefix=$REPO=/dowiz --remap-path-prefix=$EIN=/einfile --remap-path-prefix=$REG=/cargo/registry/src"
 VDIR=target/verify
 VWASM=$VDIR/wasm32-unknown-unknown/release/dowiz_hub_wasm.wasm
 OUT="$REPO/workers/api/public/store"
@@ -32,9 +36,10 @@ mkdir -p "$SCRATCH"
 trap 'rm -rf "$SCRATCH"' EXIT
 say() { echo "verify: $*"; }
 
+# The einfile source is the rev in Cargo.lock, so the lock is an input and einfile's files are not.
 digest() {
-  ( cd "$HERE/.." && find dowiz-hub-wasm/Cargo.toml dowiz-hub-wasm/src/lib.rs dowiz-hub-wasm/src/abi.rs dowiz-hub-wasm/src/verify.rs einstore/src einfile-image/src einfile-kv/src einfile-log/src einfile-io/src -type f \( -name '*.rs' -o -name Cargo.toml \) \
-      | grep -v '/tests\.rs$' | LC_ALL=C sort | while read -r f; do printf '%s\n' "$f"; cat "$f"; done ) | sha256sum | cut -c1-16
+  ( cd "$HERE/.." && find dowiz-hub-wasm/Cargo.toml dowiz-hub-wasm/Cargo.lock dowiz-hub-wasm/src/lib.rs dowiz-hub-wasm/src/abi.rs dowiz-hub-wasm/src/verify.rs -type f \
+      | LC_ALL=C sort | while read -r f; do printf '%s\n' "$f"; cat "$f"; done ) | sha256sum | cut -c1-16
 }
 if [ "${1:-}" = "--digest" ]; then digest; exit 0; fi
 

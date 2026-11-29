@@ -38,75 +38,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            crates/einfile-image
-            crates/einfile-kv
-            crates/einfile-log
-            crates/einfile-io
-            crates/einstore
-            crates/einfile-sync
-            crates/einfile-sig-mldsa
             crates/dowiz-core
             crates/dowiz-hub
             crates/dowiz-hub-wasm
             workers/api
             tools/gen-vocab
-      # W-ES-P1 (2026-10-29): the store is four library crates and a facade; each is standalone.
-      - name: einfile-image (the image format)
-        run: cd crates/einfile-image && sh ../../tools/gates/ci-annotate.inc einfile-image cargo test
-      - name: einfile-kv (the KV layout)
-        run: cd crates/einfile-kv && sh ../../tools/gates/ci-annotate.inc einfile-kv cargo test
-      - name: einfile-log (the event log)
-        run: cd crates/einfile-log && sh ../../tools/gates/ci-annotate.inc einfile-log cargo test
-      - name: einfile-io (device, writer, crash harness)
-        run: cd crates/einfile-io && sh ../../tools/gates/ci-annotate.inc einfile-io cargo test
-      - name: einfile-kv with KV v4 (feature tree)
-        run: cd crates/einfile-kv && sh ../../tools/gates/ci-annotate.inc einfile-kv-tree cargo test --features tree
-      - name: einfile-io with KV v4 (feature tree; the v4 crash harness)
-        run: cd crates/einfile-io && sh ../../tools/gates/ci-annotate.inc einfile-io-tree cargo test --features tree
-      - name: einfile-crc (hardware CRC == software, every length)
-        run: cd crates/einfile-crc && sh ../../tools/gates/ci-annotate.inc einfile-crc cargo test --features std
-      - name: einfile-ffi (the C ABI, the fifth reader)
-        run: cd crates/einfile-ffi && sh ../../tools/gates/ci-annotate.inc einfile-ffi cargo test
-      # T-ES-05: no_std for real (no `std` feature -> #![no_std]), zero crates outside the library,
-      # no `unsafe`; and einfile-io, which the Worker links, builds for wasm32.
-      - name: einfile library no_std + dependency gate (T-ES-05)
-        run: |
-          for c in einfile-image einfile-kv einfile-log einfile-io; do
-            (cd crates/$c && cargo build --target wasm32-unknown-unknown) || exit 1
-            grep -q '^#!\[forbid(unsafe_code)\]' crates/$c/src/lib.rs || { echo "::error::$c lacks forbid(unsafe_code)"; exit 1; }
-          done
-          # einfile-crc is the library's own zero-dependency crate (the one place hardware CRC needs
-          # `unsafe`, so einfile-image keeps forbid(unsafe_code)); it must itself depend on nothing.
-          # `|| true`: an empty grep exits 1, and the runner's `bash -e` ended the step on it silently.
-          for c in einfile-crc einfile-image einfile-kv einfile-log; do
-            extra=$(cd crates/$c && cargo tree -e no-dev --prefix none | awk '{print $1}' | sort -u | { grep -v -x -e einfile-crc -e einfile-image -e $c || true; })
-            [ -z "$extra" ] || { echo "::error::$c depends on: $extra"; exit 1; }
-          done
-      # T-ES-06: no new unchecked index in the three no_std crates (the existing sites carry a named allow).
-      - name: einfile library index gate (T-ES-06)
-        run: |
-          for c in einfile-image einfile-kv einfile-log; do
-            (cd crates/$c && cargo clippy --lib && cargo clippy --lib --features std) || exit 1
-          done
-      - name: einfile-log with feature sync (the tail door, K-T1)
-        run: cd crates/einfile-log && sh ../../tools/gates/ci-annotate.inc einfile-log-sync cargo test --features sync
-      - name: einfile-sync (frames, sessions, the file transport, GRANT)
-        run: cd crates/einfile-sync && sh ../../tools/gates/ci-annotate.inc einfile-sync cargo test
-      - name: einfile-sync clippy
-        run: cd crates/einfile-sync && cargo clippy --all-targets -- -D warnings
-      - name: einstore (the facade + the DAG runtime)
-        run: cd crates/einstore && sh ../../tools/gates/ci-annotate.inc einstore cargo test
-      # W-MG-SIG: the seal's signature, the differential against dowiz-core's dsa, and its
-      # wasm32 build, since the Worker links it. No getrandom: this crate draws no randomness.
-      - name: einfile-sig-mldsa (ML-DSA-65 behind Signer and Verifier)
-        run: cd crates/einfile-sig-mldsa && sh ../../tools/gates/ci-annotate.inc einfile-sig-mldsa cargo test
-      - name: einfile-sig-mldsa clippy, wasm32, dependency gate
-        run: |
-          cd crates/einfile-sig-mldsa
-          cargo clippy --all-targets -- -D warnings
-          cargo build --target wasm32-unknown-unknown
-          bad=$(cargo tree -e no-dev --prefix none | awk '{print $1}' | sort -u | { grep -x -e getrandom -e dowiz-core || true; })
-          [ -z "$bad" ] || { echo "::error::einfile-sig-mldsa links: $bad"; exit 1; }
+      # The store, the log, the sync and the seal's signature are einfile, taken at the rev einfile.pin names:
+      # their suites, no_std, index and dependency gates run in einfile's own CI at that rev.
       - name: dowiz-core (the kernel)
         run: cd crates/dowiz-core && sh ../../tools/gates/ci-annotate.inc dowiz-core cargo test
       - name: dowiz-hub (one venue's images as pure logic)

@@ -20,6 +20,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 SRC="${MAINGOAL_BIN:-$REPO/crates/dowiz-hub/target/maingoal}"
+EIN=$(sh "$HERE/einfile-root.inc" "$REPO") || { echo "maingoal.prove: REFUSED no einfile checkout at the pin"; exit 2; }
 # run-all runs a proof BEFORE its gate: on GitHub nothing is prebuilt, so the build happens here
 if [ -n "${GITHUB_ACTIONS:-}" ]; then sh "$HERE/maingoal.sh" --build > /dev/null 2>&1 || { echo "maingoal.prove: RED maingoal.sh --build failed"; exit 1; }; fi
 if [ ! -f "$SRC/stamp" ]; then echo "maingoal.prove: REFUSED no prebuilt binaries in $SRC: bash bebop-lang/tools/slot.sh maingoal sh tools/gates/maingoal.sh --build"; exit 2; fi
@@ -30,12 +31,13 @@ fresh() {
   rm -rf "${S:?}/r" "${S:?}/bin"
   mkdir -p "$S/r/tools/gates" "$S/r/tools/verify" "$S/r/examples" "$S/r/docs" "$S/bin"
   cp "$HERE/maingoal.sh" "$HERE/maingoal.forge.py" "$S/r/tools/gates/"
-  cp "$REPO/tools/verify/ein-verify.py" "$REPO/tools/verify/ein-verify.mjs" "$S/r/tools/verify/"
-  cp "$REPO/examples/read.mjs" "$S/r/examples/"; cp "$REPO/docs/FORMAT-EINFILE-v2.md" "$S/r/docs/"
+  # einfile's tools, from the checkout at the pin, in einfile's own layout (the gate reads them by MAINGOAL_EIN)
+  cp "$EIN/tools/verify/ein-verify.py" "$EIN/tools/verify/ein-verify.mjs" "$S/r/tools/verify/"
+  cp "$EIN/examples/read.mjs" "$S/r/examples/"; cp "$EIN/docs/FORMAT.uk.md" "$S/r/docs/"
   ln -s "$REPO/crates" "$S/r/crates"
   cp "$SRC/doc_verify" "$SRC/anchor" "$SRC/maingoal_device" "$SRC/maingoal_merge" "$SRC/stamp" "$S/bin/"
 }
-gate() { MAINGOAL_BIN="$S/bin" sh "$S/r/tools/gates/maingoal.sh" "$@"; }
+gate() { MAINGOAL_BIN="$S/bin" MAINGOAL_EIN="$S/r" sh "$S/r/tools/gates/maingoal.sh" "$@"; }
 want() { # want <rc> <label> <grep>
   gate > "$S/out" 2>&1; rc=$?
   hit=$(grep -m1 -- "$3" "$S/out" | cut -c1-150)

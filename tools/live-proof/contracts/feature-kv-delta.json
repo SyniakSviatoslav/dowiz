@@ -7,33 +7,33 @@
   },
   "producer": [
     {
-      "file": "crates/einfile-kv/src/delta/write.rs",
-      "line": 73,
+      "file": "einfile@einfile.pin:crates/einfile-kv/src/delta/write.rs",
+      "line": 74,
       "what": "append_delta_with (records + v3 root, the compaction trigger, sup_delta)"
     },
     {
-      "file": "crates/einfile-kv/src/delta.rs",
-      "line": 126,
+      "file": "einfile@einfile.pin:crates/einfile-kv/src/delta.rs",
+      "line": 127,
       "what": "chain_in (every claim of the chain bounded)"
     },
     {
-      "file": "crates/einfile-kv/src/delta.rs",
-      "line": 182,
+      "file": "einfile@einfile.pin:crates/einfile-kv/src/delta.rs",
+      "line": 183,
       "what": "check_chain (crc of every record)"
     },
     {
-      "file": "crates/einfile-kv/src/decode.rs",
-      "line": 40,
+      "file": "einfile@einfile.pin:crates/einfile-kv/src/decode.rs",
+      "line": 41,
       "what": "Kv::decode (base + replay)"
     },
     {
-      "file": "crates/einfile-kv/src/verify.rs",
-      "line": 21,
+      "file": "einfile@einfile.pin:crates/einfile-kv/src/verify.rs",
+      "line": 22,
       "what": "Kv::load_checked (crc incl. the chain)"
     },
     {
-      "file": "crates/einfile-kv/src/zc/overlay.rs",
-      "line": 60,
+      "file": "einfile@einfile.pin:crates/einfile-kv/src/zc/overlay.rs",
+      "line": 61,
       "what": "KvIn::finish (merged order) / get (overlay first)"
     },
     {
@@ -80,7 +80,7 @@
     }
   ],
   "external_api_version": null,
-  "on_disk_format": "einstore KV image v3 = v2 base + delta chain (crates/einfile-kv/src/delta.rs header); compaction writes v2. A Worker build that predates W-DELTA REFUSES a v3 image (rollback risk).",
+  "on_disk_format": "einstore KV image v3 = v2 base + delta chain (einfile crates/einfile-kv/src/delta.rs header); compaction writes v2. A Worker build that predates W-DELTA REFUSES a v3 image (rollback risk).",
   "routes": {
     "place": {
       "request": {

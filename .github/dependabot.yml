@@ -17,12 +17,6 @@ updates:
     directories:
       - /crates/dowiz-core
       - /crates/dowiz-hub
-      - /crates/einfile-image
-      - /crates/einfile-kv
-      - /crates/einfile-log
-      - /crates/einfile-io
-      - /crates/einstore
-      - /crates/einfile-sig-mldsa
       - /crates/dowiz-hub-wasm
       - /workers/api
       - /tools/gen-vocab

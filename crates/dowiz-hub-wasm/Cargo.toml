@@ -12,7 +12,7 @@ description = "The einfile image FORMAT inside wasm32: einstore's reader as a st
 # second emitter, not a target flag; the blueprint recommends AGAINST that and
 # names the re-entry condition. What CAN run inside wasm32 today is the thing
 # the product actually shares with bebop: the pointer-free image format, read
-# by `crates/einstore` (zero dependencies).
+# by einfile's `einstore` (zero dependencies), at the rev `einfile.pin` names.
 #
 # So this crate is the seam made measurable. `src/lib.rs` reads a KV image and
 # a log image to one integer each -- the same FNV-1a root `kv.bp` folds and the

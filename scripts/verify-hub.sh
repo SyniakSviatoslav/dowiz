@@ -16,7 +16,8 @@ cd "$(dirname "$0")/.." || exit 1
 # No workspace in this repo: each crate is standalone and must be entered.
 # `cargo -p` from the root resolves the manifest and pulls the wrong target
 # graph — a documented false-green trap (see CLAUDE.md, "Build model").
-for crate in crates/einfile-image crates/einfile-kv crates/einfile-log crates/einfile-io crates/einstore crates/einfile-sig-mldsa crates/dowiz-core crates/dowiz-hub workers/api; do
+# The storage format (einstore, einfile-*) is einfile at the rev einfile.pin names, tested in einfile.
+for crate in crates/dowiz-core crates/dowiz-hub workers/api; do
   echo "== $crate: cargo test =="
   ( cd "$crate" && cargo test --quiet )
   echo "   $crate OK"

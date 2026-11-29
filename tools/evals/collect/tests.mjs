@@ -13,11 +13,7 @@ export const CRATES = {
   kernel: 'kernel',
   dowiz_core: 'crates/dowiz-core',
   dowiz_hub: 'crates/dowiz-hub',
-  einfile_image: 'crates/einfile-image',
-  einfile_kv: 'crates/einfile-kv',
-  einfile_log: 'crates/einfile-log',
-  einfile_io: 'crates/einfile-io',
-  einstore: 'crates/einstore',
+  // einfile's tests are counted in einfile: dowiz takes the library at the rev einfile.pin names.
   worker: 'workers/api/src',
 };
 export const MUTANTS = 'kernel/mutants.out/outcomes.json';

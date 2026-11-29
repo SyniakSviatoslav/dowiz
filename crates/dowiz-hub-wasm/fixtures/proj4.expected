@@ -1,4 +1,4 @@
-# What every reader of fixtures/proj4.store must answer (LV-INC-A, PROJ kind 4 = ZSET; crates/einstore/src/proj/kinds.rs).
+# What every reader of fixtures/proj4.store must answer (LV-INC-A, PROJ kind 4 = ZSET; einfile crates/einstore/src/proj/kinds.rs).
 # The image: kv2.store + a delta (order/0002 -> "cancelled"), a first eval_zset (Full: the memo is written), two more
 # deltas (zone/south -> "open", courier/alpha removed), a second eval_zset that STEPS by 2 -- written by the RUST
 # writer (einstore proj/kinds/tests.rs proj4_fixtures_are_what_this_writer_writes; PROJ4_WRITE=1 rewrites it).

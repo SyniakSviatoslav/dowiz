@@ -33,13 +33,14 @@
 set -u
 cd "$(dirname "$0")"
 CARGO="${CARGO:-$HOME/.cargo/bin/cargo}"
-# Every wasm32 build maps the checkout's path to /dowiz. einstore is a path dependency outside
-# this crate, so rustc writes its ABSOLUTE source path into each panic location: the module was
-# 44749 bytes in /root/dowiz, 44913 in a scratch export, and grew past the ratchet on the CI
-# runner's /home/runner/work/dowiz/dowiz with no source change (2026-10-09). Mapped, the byte count
-# is a property of the code, the same on every host.
+# Every wasm32 build maps the checkout's path to /dowiz and einfile's (the git checkout at the pin,
+# tools/gates/einfile-root.inc) to /einfile. einstore lives outside this crate, so rustc writes its ABSOLUTE
+# source path into each panic location: the module was 44749 bytes in /root/dowiz, 44913 in a scratch
+# export, and grew past the ratchet on the CI runner's /home/runner/work/dowiz/dowiz with no source
+# change (2026-10-09). Mapped, the byte count is a property of the code, the same on every host.
 REPO=$(cd ../.. && pwd)
-WFLAGS="--remap-path-prefix=$REPO=/dowiz"
+EIN=$(sh "$REPO/tools/gates/einfile-root.inc" "$REPO") || { echo "dowiz-hub-wasm: RED no einfile checkout at the pin"; exit 1; }
+WFLAGS="--remap-path-prefix=$REPO=/dowiz --remap-path-prefix=$EIN=/einfile"
 WASM=target/wasm32-unknown-unknown/release/dowiz_hub_wasm.wasm
 BASELINE=bytes.baseline
 # kv3 (W-DELTA 2026-10-06): a v2 base + a delta chain (a changed value, a new key, a removal).
@@ -716,7 +717,7 @@ else
 fi
 [ "$ran" -lt "$minran" ] && minran=$ran
 
-# 6b. PROJ KINDS 3 AND 4 (LV-INC-A, crates/einstore/src/proj/kinds.rs) -----------------
+# 6b. PROJ KINDS 3 AND 4 (LV-INC-A, einfile crates/einstore/src/proj/kinds.rs) -----------------
 # fixtures/proj4.store: a KV (kv2 + a delta chain) with a kind-4 Z-set memo; fixtures/proj4.log.store: a
 # 9-record log with a kind-3 blob memo (LogSummary). Both written by the RUST writer (bebop writes neither
 # kind). Each reader prints `proj status=0 n=<root cell 0> root=<what IT derives from the input> memo=<OUT
