@@ -7,7 +7,7 @@
 Modes marked "resealed" also fix the object's crc and the last commit's anchor (FORMAT §7: cell
 at+9 = (mark << 32) | crc32(cells[mark..used)), then the superblock's own crc), so the bytes are
 whole and only the check that mode aims at can catch it. The cell arithmetic is FORMAT §5/§9.4, the
-same as tools/verify/gate.sh's: an object is h0 (digest << 32 | payload cells), h1 (crc << 32 | ..),
+same as einfile's tools/verify/gate.sh's: an object is h0 (digest << 32 | payload cells), h1 (crc << 32 | ..),
 payload; payload cell i of object o is cell o + 2 + i; a ref is relative to its object.
 
   rec-bit     newest record, a payload bit; crc NOT fixed             -> the crc refuses (10)

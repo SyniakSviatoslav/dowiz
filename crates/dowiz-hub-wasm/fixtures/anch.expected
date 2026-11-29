@@ -5,7 +5,7 @@
 # newest anchor names the kept tip, the older one a record under the cut: `bw_anchors` and python's
 # read_anchors print both, newest first, PRESENT and never verified. `seals` is a count (`checked=0`).
 # doc_verify, which does check them, agrees on every shared counter: tools/gates/maingoal.sh.
-# tools/verify/gate.sh holds node and python to these lines. The five conformance readers are not run
+# einfile's tools/verify/gate.sh holds node and python to these lines. The five conformance readers are not run
 # on this file: they stop at a DOC root by name (doc.expected).
 # W-MG-HOLES (2026-10-31): REWRITTEN. The ids moved to id v2 (the two anchors' `over` name them) and the TRUNCATE
 # body grew `seg_hash`, so the log fold moved; the counters did not. Oracle: maingoal_device at seed 0 + python + node agree.

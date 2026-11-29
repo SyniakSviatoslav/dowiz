@@ -12,7 +12,7 @@
 #   ffi      : einfile-io Refusal::UnknownVersion(5) -> UNKNOWN_VERSION
 status=12
 bebop_rc=78
-# W-MG-M5 (2026-10-31): the two ONE-FILE readers of tools/verify (ein-verify.mjs = einfile-reader,
+# W-MG-M5 (2026-10-31): the two ONE-FILE readers of einfile's tools/verify (ein-verify.mjs = einfile-reader,
 # ein-verify.py = stdlib) READ a DOC. Its line is `doc status=0 n=<records> root=<the LOG fold over the
 # three records>`; `doc_verify` is their counter line. The three records carry TOY ids (einfile-log's test
 # mix, not sha256), so a reader that knows dowiz-hub's schemes counts them `broken` -- the honest answer
