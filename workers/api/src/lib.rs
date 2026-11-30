@@ -309,7 +309,15 @@ pub(crate) async fn route(req: Request, env: Env) -> Result<Response> {
     // THE ONE CLOCK READ ON THE REQUEST PATH. `tools/gates/clock.sh` allows
     // this line by name; everything below is handed the answer. The table itself
     // is built once per isolate (`routes_table/dispatch.rs`, W-LOOPA row 2).
-    routes_dispatch::dispatch(Router::with_data(Req { now_ms: Date::now().as_millis() as i64 }), req, env).await
+    let now_ms = Date::now().as_millis() as i64;
+    // The staff family's token and body size, from the headers, before any body byte is read.
+    let (method, path) = (req.method().to_string(), req.url().map(|u| u.path().to_string()).unwrap_or_default());
+    let head = |name: &str| req.headers().get(name).ok().flatten();
+    let live = edge::Env::Live(env.clone());
+    if let Some((status, why)) = edge::gate::before_body(&method, &path, head, &live, now_ms) {
+        return Response::error(why, status);
+    }
+    routes_dispatch::dispatch(Router::with_data(Req { now_ms }), req, env).await
 }
 
 #[path = "routes_table/dispatch.rs"]
