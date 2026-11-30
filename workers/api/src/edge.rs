@@ -18,8 +18,7 @@ pub use own::Own;
 mod params;
 /// `Kv`: the KV store the media routes use.
 mod kv;
-/// The staff family's door, before any body byte is read (`gate::before_body`).
-pub(crate) mod gate;
+pub(crate) mod gate; // the staff family's door, before any body byte is read
 pub use kv::Kv;
 #[cfg(test)]
 pub(crate) mod mem;
