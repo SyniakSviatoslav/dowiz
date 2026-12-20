@@ -11,6 +11,7 @@
 #![targets("x86_64-linux")]
 
 pub mod tax;
+pub mod fx;
 
 ghost { from Rattle.money.specs use InI64, CheckedI64 };
 

@@ -9,7 +9,13 @@ built by Cargo or CI.
 | Files | Tool | Result |
 |---|---|---|
 | `src/*.rt`, `proofs/*.antt` | Rattle (`bazel build`) | **not checked**: the Rattle compiler cannot be built on the box this was written on. Written, unchecked. |
-| `specs/Lib.antt`, `specs/Laws.antt` | `antt check` (project `antt-project.json`) | see the section "AnTT run" below |
+| `specs/Lib.antt`, `specs/Laws.antt` | `antt check` (project `antt-project.json`) | **not checked**: the one attempt to build the checker failed (below). Written, unchecked. |
+
+The AnTT checker's build stopped at its first crate: `error[E0658]: if let guards are experimental`
+(`antt/crates/antt-matches/src/rec/serve.rs:164`). AnTT pins `nightly-2026-08-15`; the box had only
+stable rustc 1.93.1. On a machine with that nightly, the check is `antt check specs` from this
+folder (exit 0 means no hole and no error), and the Laws are written to be closed by `refl`,
+`omega` or `grind`, so they are the first thing to run.
 
 "Proved" is said of nothing in this folder unless a checker accepted it. The contracts are written
 to be what the Rust code does, refusals included; whether Rattle can discharge them, and which goals
@@ -67,6 +73,25 @@ them. The Rust tests are not ported as tests; their values are lemmas in `specs/
 
 Where the Rust code uses `checked_*` on a step that cannot fail (the `i128` product of an `i64` and a
 `u32`), the port writes a plain operator: Rattle then has to prove that it cannot overflow.
+
+## fx.rs: function by function
+
+| Rattle | Rust | Contract |
+|---|---|---|
+| `fx::convert` | fx.rs:52 | rate < 1 refused; else `specs.fx_exact` iff it fits `i64`; each refusal names its step |
+| `fx::settle` | fx.rs:70 | an accepted payment with no rate pays `amount` as it is and was sent no rate; one with a rate pays the conversion, at least 1 |
+
+Ported 2 of 2 functions and the constant `RATE_SCALE`. Refusals are `FxError` variants, one per
+Rust message, where the Rust code returns `Refused::Invalid(String)`. Not covered by `settle`'s
+contract: which currency an accepted payment names, and which refusal an unknown code gives (the
+code does it; the contract does not say it).
+
+`convert`'s "amount × rate overflows" refusal can never happen: an `i64` times an `i64` plus 500 000
+fits an `i128`. The contract keeps the refusal's condition, which is then false, so proving it shows
+that the branch is dead. The fx.rs header's "amount and rate are both ≥ 1 here" holds for the
+amount only through the caller (pay.rs:181 refuses `amount < 1` before `settle`); `convert` itself
+gives `convert(-2000, 975_000) = -1949` where the exact value is -1950 (finding 1's rounding,
+inferred from the formula).
 
 ## Findings on the Rust code
 

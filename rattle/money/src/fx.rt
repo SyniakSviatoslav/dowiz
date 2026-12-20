@@ -1,0 +1,126 @@
+//! A payment in another currency: `crates/dowiz-hub/src/room/pay/fx.rs`.
+//!
+//! `rate_ppm` is the number of ORDER-currency minor units that one PAYMENT-currency minor unit is
+//! worth, times 1 000 000 (fx.rs:9-20). The rounding is the kernel's: `(amount · rate + 10⁶/2) / 10⁶`
+//! in `i128`, every step checked, rounding toward zero after the shift (`specs.fx_exact`). The Rust
+//! header says amount and rate are both ≥ 1 "here"; `convert` checks only the rate, and the amount
+//! bound lives in the one caller (pay.rs:181). The contracts hold for every amount.
+
+ghost { from Rattle.money.specs use InI64, InI128 };
+
+use super::Currency;
+
+/// Every refusal of fx.rs. The Rust code returns `Refused::Invalid(String)` for each.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FxError {
+    /// "a rate is at least 1 (…)".
+    RateBelowOne,
+    /// "amount × rate overflows".
+    ProductOverflow,
+    /// "the converted amount overflows".
+    ResultOverflow,
+    /// "the order's currency … is not one this platform knows".
+    UnknownOrderCurrency,
+    /// "…: not a currency this venue can take".
+    UnknownPaidCurrency,
+    /// "a payment in … on a … order has no rate".
+    RateOnSameCurrency,
+    /// "a payment in … on a … order states its rate (rate_ppm)".
+    RateMissing,
+    /// "that payment is worth less than one minor unit of the order's currency".
+    WorthLessThanOne,
+}
+
+/// fx.rs:38.
+pub const RATE_SCALE: i64 = 1_000_000;
+
+/// fx.rs:42.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Settled {
+    pub currency: Currency,
+    pub rate_ppm: Option<i64>,
+    pub in_order_currency: i64,
+}
+
+/// fx.rs:52. `amount` payment minor units in order minor units.
+#[total]
+pub fn convert(amount: i64, rate_ppm: i64) -> Result<i64, FxError>
+    ensures rate { rate_ppm <ℤ pos 1 → result ≡ Err types.FxError.RateBelowOne }
+    ensures value {
+        (v : ℤ) → result ≡ Ok v → (pos 1 ≤ℤ rate_ppm) × InI64 (specs.fx_exact amount rate_ppm)
+          × (v ≡ specs.fx_exact amount rate_ppm)
+    }
+    ensures product {
+        result ≡ Err types.FxError.ProductOverflow
+          → (pos 1 ≤ℤ rate_ppm) × (InI128 (amount *ℤ rate_ppm +ℤ pos 500000) → ⊥)
+    }
+    ensures narrowing {
+        result ≡ Err types.FxError.ResultOverflow
+          → (pos 1 ≤ℤ rate_ppm) × (InI64 (specs.fx_exact amount rate_ppm) → ⊥)
+    }
+{
+    if rate_ppm < 1 {
+        return Err(FxError::RateBelowOne);
+    }
+    let b: i128 = 1_000_000;
+    // An `i64` times an `i64` always fits an `i128`, so only the shift can overflow, as
+    // `checked_mul` then `checked_add` in the Rust code.
+    let shifted = match ((amount as i128) * (rate_ppm as i128)).checked_add(b / 2) {
+        Some(s) => s,
+        None => return Err(FxError::ProductOverflow),
+    };
+    match i64::try_from(shifted / b) {
+        Ok(v) => Ok(v),
+        Err(_) => Err(FxError::ResultOverflow),
+    }
+}
+
+/// fx.rs:70. Resolve a payment's currency against the order's.
+///
+/// No currency named is the order's. The same currency takes no rate and pays `amount` as it is.
+/// Another currency needs a rate, and pays the conversion, which must be at least one minor unit.
+/// The contract says what an accepted payment pays; which currency it names is left to the code
+/// (README: not covered).
+#[total]
+pub fn settle(order_currency: &str, paid_in: Option<&str>, rate_ppm: Option<i64>, amount: i64)
+    -> Result<Settled, FxError>
+    ensures as_is {
+        (s : types.Settled) → result ≡ Ok s → s.rate_ppm ≡ None
+          → (rate_ppm ≡ None) × (s.in_order_currency ≡ amount)
+    }
+    ensures converted {
+        (s : types.Settled) (r : ℤ) → result ≡ Ok s → s.rate_ppm ≡ Some r
+          → (rate_ppm ≡ Some r) × (pos 1 ≤ℤ r) × InI64 (specs.fx_exact amount r)
+            × (s.in_order_currency ≡ specs.fx_exact amount r) × (pos 1 ≤ℤ s.in_order_currency)
+    }
+{
+    let order = match Currency::from_code(order_currency) {
+        Some(c) => c,
+        None => return Err(FxError::UnknownOrderCurrency),
+    };
+    let paid = match paid_in {
+        None => order,
+        Some(c) => match Currency::from_code(c) {
+            Some(p) => p,
+            None => return Err(FxError::UnknownPaidCurrency),
+        },
+    };
+    if paid == order {
+        if rate_ppm.is_some() {
+            return Err(FxError::RateOnSameCurrency);
+        }
+        return Ok(Settled { currency: paid, rate_ppm: None, in_order_currency: amount });
+    }
+    let rate = match rate_ppm {
+        Some(r) => r,
+        None => return Err(FxError::RateMissing),
+    };
+    let in_order_currency = match convert(amount, rate) {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+    };
+    if in_order_currency < 1 {
+        return Err(FxError::WorthLessThanOne);
+    }
+    Ok(Settled { currency: paid, rate_ppm: Some(rate), in_order_currency })
+}
