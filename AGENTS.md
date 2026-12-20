@@ -13,6 +13,8 @@ trigger). Never fake crypto/PQ — real KAT-gated primitives only.
 Full detail (planning protocol, slash commands, incident narratives, doctrine provenance) →
 `docs/operating-model/AGENTS-FULL.md`.
 
+What each module is, whether it is deployed, and what a change would hit → `map/AGENTS.md`.
+
 ---
 
 ## Operating rules (memory-first + push-plans-first)

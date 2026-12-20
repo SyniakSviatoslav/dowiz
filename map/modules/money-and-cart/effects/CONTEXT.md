@@ -1,0 +1,39 @@
+# effects: what would a change hit
+
+One job: route a stated change to the cards and files to open first. The waterfalls live in the cards; the full
+file lists, each with its search pattern, live in [consumers.md](consumers.md) (generated).
+
+## I am changing...
+
+| Change | Open these cards | Then these files |
+|---|---|---|
+| the set of currencies, or a currency's decimals | [currency](../objects/money/currency.md), [browser-money](../objects/money/browser-money.md), [display-rates](../objects/fx/display-rates.md) | `crates/dowiz-core/src/money.rs`, `tools/gen-vocab/src/read.rs`, `workers/api/src/services/ordering/rates.rs`, `workers/api/public/room/logic.js` |
+| how a dish or an option is priced | [basket-pricer](../objects/cart/basket-pricer.md), [product-price](../objects/prices/product-price.md), [store-cart](../objects/cart/store-cart.md) | `workers/api/src/services/ordering/pricing.rs`, `crates/dowiz-hub/src/modifiers.rs`, `workers/api/public/store/state.js` |
+| how an order's total is built | [place-order](../processes/place-order.md), [kernel-order](../objects/cart/kernel-order.md), [delivery-fee](../objects/prices/delivery-fee.md) | `workers/api/src/storefront.rs`, `workers/api/src/command/place.rs`, `workers/api/src/services/ordering/tax_block.rs`, `workers/api/public/store/cart.js` |
+| the delivery fee rule | [delivery-fee](../objects/prices/delivery-fee.md) | `workers/api/src/services/ordering/fulfilment.rs`, `workers/api/public/store/how.js` |
+| a tax rate, rounding or the tax block | [tax-law](../objects/money/tax-law.md), [money-scale](../objects/money/money-scale.md) | `crates/dowiz-core/src/tax.rs`, `workers/api/src/services/ordering/tax_block.rs`, `workers/api/src/fiscal/ebills_body/adjust.rs` |
+| paying in another currency, or the rate's unit | [payment-fx](../objects/fx/payment-fx.md), [take-payment](../processes/take-payment.md), [till-money](../objects/money/till-money.md) | `crates/dowiz-hub/src/room/pay/fx.rs`, `crates/dowiz-hub/src/room/pay.rs`, `workers/api/public/room/logic.js`, `workers/api/src/fiscal/document.rs` |
+| how a price is shown, or shown in another currency | [browser-money](../objects/money/browser-money.md), [display-rates](../objects/fx/display-rates.md) | `workers/api/public/lib/money.js`, `workers/api/public/lib/vocab.js` (generated), the four `kit/screens` fallbacks |
+| the cart in the browser | [store-cart](../objects/cart/store-cart.md) or [kit-basket](../objects/cart/kit-basket.md) | `workers/api/public/store/state.js`, `workers/api/public/kit/basket.js` |
+| a wallet balance, top-up or wallet payment | [wallet-journal](../objects/money/wallet-journal.md), [money](../objects/money/money.md) | `crates/dowiz-core/src/ledger_account.rs`, `workers/api/src/wallet.rs`, `workers/api/src/command/pay/wallet.rs` |
+| `money.rs` itself | every card of [money/](../objects/money/_index.md) whose `entity` is that file | `kernel/src/money.rs` (re-exports all of it), `kernel/src/lib.rs:884` |
+| the Rust `Cart`, `Journey`, `PriceCatalog`, `parse_price_minor`, `convert_all_to_eur_cents`, the order ledger or the total estimate | the card of that name; each is ghost or leftover | nothing on the deployed path; check `engine/`, `mesh-adapter/`, `web/` as the card lists |
+
+## Copies kept in step by hand
+
+Six rules of this module live on both sides of the server and browser edge with nothing generating or testing the
+pair: line unit price, delivery fee, the total, payment conversion, the currency set and the 1 000 000 scale. The
+table, with both `path:line` sides of each, has one home: the general map's
+[effects/CONTEXT.md](../../../effects/CONTEXT.md), section "Copies kept in step by hand".
+
+## What points in from outside the tree
+
+Not known. Nothing inside a repository names its outside consumers, and the owner was not asked in this audit.
+Candidates to ask about: stored order envelopes and payment records (they hold `rate_ppm`, `total`, `vat_ppm` in
+today's units), catalogue records on venues' objects, carts in customers' browsers, the Stripe account's currency
+settings, the upstream at `open.er-api.com`, and any script or agent that calls `/api/public/rates`.
+
+## Check
+
+`python3 -I map/_tools/consumers.py` was rerun after the last pattern change, and `python3 -I map/_tools/links.py`
+exits 0.

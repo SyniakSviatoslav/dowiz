@@ -1,48 +1,72 @@
-# How to walk this map
+# How to walk the general map
 
-Open [effects/CONTEXT.md](effects/CONTEXT.md) when changing something, a cluster `_index.md` when asking what
-something is. Read one card, then the source it cites. Do not load a whole cluster.
+One job: say how the modules join, so a reader knows which module map to open next. Open
+[effects/CONTEXT.md](effects/CONTEXT.md) when changing something that crosses a module edge; open a module's own
+`AGENTS.md` for anything inside it. Do not load two module maps unless a row here sends you to both.
 
-## Universes, as decided here
+## Universes
 
-The deployed unit is the Worker crate `workers/api` (`workers/api/wrangler.toml:3`), which links `dowiz-kernel`,
-`dowiz-hub` and `dowiz-core` (`workers/api/Cargo.toml:29`, `:32`, `:36`) and serves `workers/api/public/` as its
-assets (`workers/api/wrangler.toml:111-112`).
+Decided per area in [inventory.md](inventory.md), from deploy evidence:
 
-| Universe | Evidence required |
+| Universe | Meaning here |
 |---|---|
-| **live** | a non-test caller inside `workers/api/src`, `crates/dowiz-hub/src`, or an asset under `workers/api/public/`, or kernel code those call |
-| **leftover** | a non-test caller exists, but only in crates the Worker does not link: `engine/`, `apps/courier/`, `mesh-adapter/`, `payment-adapters/`, `web/`, benches, examples, `bebop-lang/` oracles |
-| **ghost** | no caller outside its own file and tests; a facade re-export in `kernel/src/lib.rs` is not a caller |
+| **live** | uploaded as the Worker `dowiz-api` or `dowiz-watch`, linked into one, built into a committed asset of one, or a gate that CI or the deploy runs before an upload |
+| **leftover** | still compiled, tested or imported by something, but on no path to an upload |
+| **ghost** | no importer, builder or runner found by `git grep` |
 
-Not established by this audit: whether `web/` (root `wrangler.toml:5`, `pages_build_output_dir = "web"`), `engine/`
-or `mesh-adapter/` are deployed anywhere. They are marked leftover because the Worker does not link them, not
-because they are known to be off.
+Inside a live module a noun can still be leftover or ghost; the module's own map says so card by card.
 
-## Colliding names
+## How the modules join
 
-| Name | Meaning 1 | Meaning 2 (and more) |
+Each row is a kind of link, the evidence for it, and what guards it. "Guard" is a gate that fails when the two sides
+drift; where the column says none, the pair is kept in step by hand.
+
+| From | To | Link | Evidence | Guard |
+|---|---|---|---|---|
+| `worker-api` | `kernel`, `dowiz-hub`, `dowiz-core` | Cargo path dependency | `workers/api/Cargo.toml:29`, `:32`, `:36` | the compiler |
+| `dowiz-hub` | `einfile`, `dowiz-core` | Cargo path dependency | `crates/dowiz-hub/Cargo.toml:14`, `:28`, `:46`, `:71` | the compiler |
+| `kernel` | `dowiz-core` | re-export (`pub use dowiz_core::...`) | `kernel/Cargo.toml:149`, `kernel/src/lib.rs:22` | the compiler |
+| every `ui-*` app | `ui-lib` | ES module import of `/lib/...` | [effects/modules.md](effects/modules.md), section `ui-lib` | `tools/gates/sw-shell.sh`: each service worker lists every module its page imports |
+| every `ui-*` app | `worker-api` | HTTP: the 269 routes | [routes](modules/worker-api/effects/routes.md) | `tools/gates/body-fields.mjs` (browser senders against the Worker's body structs), `tools/gates/ui-reach.sh` (no route without a screen) |
+| `ui-lib` | `dowiz-core` | generated file `workers/api/public/lib/vocab.js`, written by `tools/gen-vocab` | `tools/gen-vocab/src/read.rs:132` | `tools/gates/vocab.sh`, `tools/gates/vocabulary.sh` |
+| `ui-*`, `worker-api` | `dowiz-core` | the set of order event kinds, spelled in Rust and in the browser | `tools/gates/event-kinds.sh` | that gate |
+| `ui-room`, `ui-store` | `dowiz-hub`, `einfile` | committed wasm (`tablet.wasm`, `board.wasm`, `verify.wasm`) built from crates | `crates/dowiz-hub-wasm/tablet.sh:72`, `crates/dowiz-canvas/build.sh:42`, `crates/dowiz-hub-wasm/verify.sh:52` | the `.wasm.src` digest, checked at deploy (`tools/deploy/deploy.sh:91-93`) for the tablet |
+| every `ui-*` app | every other | one language set across all dictionaries | `tools/gates/langs.mjs` | that gate |
+| `ui-platform` lessons | every app's controls | a lesson names a control that exists | `tools/gates/learn.sh` | that gate |
+| `watch` | `gates-deploy` | imports `tools/evals/collect/*` as the same code | `workers/watch/src/evals.js:18-21` | `run-all.sh` row `evals-harness` (`tools/gates/run-all.sh:112`) |
+| `watch` | `worker-api` | HTTP probes of the live hub | `workers/watch/src/probes.js` | none: a changed route answer shows as a down mail |
+| `gates-deploy`, `e2e` | everything live | read source by path and drive the running hub | [effects/modules.md](effects/modules.md) | they are the guard |
+| `worker-api` | `ui-store`, `ui-platform` | serves `/` from an asset chosen by Host | `workers/api/src/lib.rs:246` | none found |
+
+## Noun cards: the selection rule
+
+A module map gets an object card for a noun when the module's `CONTEXT.md` alone cannot answer "what would a change
+hit": the noun is used by more than one module, or it is a wire shape, a stored format, or a copy kept in step with
+another module. Everything else stays a table row in the module's `CONTEXT.md` with its `path:line`.
+
+## Names that mislead across modules
+
+| Name | Meaning 1 | Other meanings |
 |---|---|---|
-| `Money` | `dowiz_core::money::Money`, amount plus currency (`crates/dowiz-core/src/money.rs:79`) | `command::till::Money`, a map currency to amount (`workers/api/src/command/till.rs:46`); `engine::money_guard::Money` (`engine/src/checkout.rs:31`); in JS, `Money` is the module `lib/money.js` |
-| `rate_ppm` / `ppm` | tax rate, capped at 1 000 000 (`crates/dowiz-core/src/tax.rs:47-52`) | payment rate, order MINOR units per payment MINOR unit (`crates/dowiz-hub/src/room/pay/fx.rs:9-12`); display rate, target per base in MAJOR units (`workers/api/src/services/ordering/rates.rs:94`); EUR per lek, times 100 inside (`crates/dowiz-core/src/money.rs:328-337`) |
-| cart | browser cart of the storefront (`workers/api/public/store/state.js:83`) | browser basket of the kit UI (`workers/api/public/kit/basket.js:31`); kernel `Cart` (`crates/dowiz-core/src/cart.rs:35`); `CheckoutCart` (`engine/src/checkout.rs:49`); `CartSnapshot` (`crates/dowiz-core/src/wallet/draft.rs:37`) |
-| `CartLine` | `crates/dowiz-core/src/cart.rs:16` | `crates/dowiz-core/src/wallet/draft.rs:44`, another struct |
-| `Basket` | priced basket (`workers/api/src/services/ordering/pricing.rs:50`) | catalogue nodes for a basket (`workers/api/src/services/ordering/basket.rs:44`) |
-| `Settled` | resolved payment currency (`crates/dowiz-hub/src/room/pay/fx.rs:42`) | `EscrowState::Settled` (`crates/dowiz-core/src/trading_escrow.rs:34`) |
-| `LedgerEntry` | order ledger leg (`crates/dowiz-core/src/money.rs:170`) | a CI timing record (`tools/ci-truth/src/main.rs:468`) |
-| catalog | venue catalogue image, `dowiz_hub::catalog` (`workers/api/src/services/ordering/basket.rs:13`) | kernel `PriceCatalog` (`crates/dowiz-core/src/catalog.rs:32`) |
-| `storefront` | Worker module with the order route (`workers/api/src/storefront.rs:567`) | kernel journey state machine (`crates/dowiz-core/src/storefront.rs:1`) |
-| `settle(` | `fx::settle` (`crates/dowiz-hub/src/room/pay/fx.rs:70`) | stock, escrow and SNN functions of the same name; grep `fx::settle` |
-| `formatMoney` / `format_money` | JS wrapper over `lib/money.js` (`workers/api/public/kit/data.js:66`) | Rust `cart::format_money` (`crates/dowiz-core/src/cart.rs:145`), no caller |
-| `MONEY_SCALE_MICRO` | `crates/dowiz-core/src/money.rs:19` | a second constant of the same name and value (`crates/dowiz-core/src/constants.rs:119`) |
+| hub | `crates/dowiz-hub`, a Rust crate | a venue ("a client's hub", `workers/api/src/platform.rs`); `HubImages`, the Durable Object holding one venue (`workers/api/src/hubdo.rs:130`) |
+| kernel | `kernel/`, a facade crate | the domain it re-exports, which is `crates/dowiz-core` |
+| courier | the browser app `workers/api/public/courier/` | the Worker module `workers/api/src/courier.rs`; `services/courier/` (roster and invites); the leftover crate `apps/courier` |
+| room | the staff app `workers/api/public/room/` | `crates/dowiz-hub/src/room/` (tables, sittings, payments); `workers/api/src/services/orders/room/` (its routes) |
+| platform | `workers/api/src/platform.rs`, creating venues | `workers/api/public/platform/`, the landing page and hub screen; `packages/platform`, ghost |
+| catalog / catalogue | `dowiz_hub::catalog`, a venue's menu image | `services/catalogue/` (its routes); `crates/dowiz-core/src/catalog.rs` (`PriceCatalog`, no deployed caller) |
+| storefront | `workers/api/src/storefront.rs`, menu and order routes | `workers/api/public/store/`, the app; `crates/dowiz-core/src/storefront.rs`, a journey machine with no deployed caller |
+| `web` | the leftover folder `web/` | "the web app", which is `workers/api/public/` |
+| `engine` | the leftover crate `engine/` | nothing deployed; engines named in docs are this crate |
+| `deploy` | `tools/deploy/`, the scripts that upload | `deploy/`, systemd units for a database server the product no longer runs |
 
-## Where a comment and the code disagree
+## Leftover and ghost modules
 
-- `crates/dowiz-core/src/cart.rs:1-8` says both JS wrappers "become thin over" the kernel cart. No JS imports it:
-  see [kernel-cart](objects/cart/kernel-cart.md).
-- `workers/api/src/services/ordering/rates.rs:33` describes conversion as `amount * ppm / 10_000`; the code that
-  converts divides by 1 000 000 after scaling decimals (`workers/api/public/lib/money.js:40-44`).
-- `crates/dowiz-core/src/constants.rs:17` cites line 22 of `money.rs` for the scale; it is at
-  `crates/dowiz-core/src/money.rs:19`.
-- `workers/api/src/services/ordering/rates.rs:1` names the route `/api/rates`; it is registered as
-  `/api/public/rates` (`workers/api/src/lib.rs:367`).
+Each has `modules/<name>/AGENTS.md` and `CONTEXT.md` and no cards. The list and the evidence are in
+[inventory.md](inventory.md): thirteen leftover (`engine`, `apps-courier`, `wasm`, `web`, `mesh-adapter`, `adapters`,
+`agent-lane`, `bebop-lang`, `tools-misc`, `deploy-units`, `docs`, `agent-config`, `documents`) and three ghost
+(`loose-ts`, `packages`, `spikes-and-output`).
+
+## Check
+
+`python3 -I map/_tools/consumers.py` was rerun after the last table change in that file, and
+`python3 -I map/_tools/links.py` exits 0.
