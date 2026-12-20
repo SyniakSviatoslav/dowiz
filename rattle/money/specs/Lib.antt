@@ -6,9 +6,10 @@
 
 pub mod Laws
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Logic use ◌⊎◌
 from RattleIntegers.Integer use
-    floor_div, ltb_ℤ, neg_ℤ, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+    floor_div, ltb_ℤ, magnitude, neg_ℤ, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -162,6 +163,79 @@ abbrev pub find_earn : {E : Type 0} → (E → Bool) → (E → ℕ) → ℕ →
 find_earn is_earn id target [] = None
 find_earn is_earn id target (e ∷ es) =
     cond (is_earn e && eqb (id e) target) (Some e) (find_earn is_earn id target es)
+
+-- ---- The cart (`cart.rs`), over any line type
+
+-- Byte-for-byte equality of two texts, as `==` on `str`.
+abbrev pub bytes_eq : List ℕ → List ℕ → Bool
+bytes_eq [] [] = true
+bytes_eq [] (_ ∷ _) = false
+bytes_eq (_ ∷ _) [] = false
+bytes_eq (a ∷ rest_a) (b ∷ rest_b) = eqb a b && bytes_eq rest_a rest_b
+
+-- `retain(|l| !drop(l))`.
+abbrev pub without : {E : Type 0} → (E → Bool) → List E → List E
+without drop [] = []
+without drop (e ∷ es) = cond (drop e) (without drop es) (e ∷ without drop es)
+
+-- The index of the first element that `hit` takes, as `iter_mut().find(..)` reaches it.
+abbrev pub first_index : {E : Type 0} → (E → Bool) → List E → Option ℕ
+first_index hit [] = None
+first_index hit (e ∷ es) = cond (hit e) (Some 0) (elim (first_index hit es) [ None ↦ None | Some i ↦ Some (suc i) ])
+
+-- `saturating_add` on `i64`.
+abbrev pub saturated_i64 : ℤ → ℤ
+saturated_i64 n = cond (ltb_ℤ n i64_least) i64_least (cond (ltb_ℤ i64_greatest n) i64_greatest n)
+
+-- `xs` keeps some elements of `ys`, in order.
+abbrev pub Sublist : {E : Type 0} → List E → List E → Type 0
+Sublist [] _ = Unit {0}
+Sublist (x ∷ xs) [] = ⊥
+Sublist (x ∷ xs) (y ∷ ys) = ((x ≡ y) × Sublist xs ys) ⊎ Sublist (x ∷ xs) ys
+
+abbrev pub map_ℤ : {E : Type 0} → (E → ℤ) → List E → List ℤ
+map_ℤ f [] = []
+map_ℤ f (e ∷ es) = f e ∷ map_ℤ f es
+
+abbrev pub map_of : {A B : Type 0} → (A → B) → List A → List B
+map_of f [] = []
+map_of f (a ∷ as_left) = f a ∷ map_of f as_left
+
+abbrev pub Member : {E : Type 0} → E → List E → Type 0
+Member x [] = ⊥
+Member x (e ∷ es) = (x ≡ e) ⊎ Member x es
+
+-- ---- Minor units as text (`cart::format_money`)
+
+-- `n`'s last `width` decimal digits as ASCII, zero-padded: `{:0width$}`.
+abbrev pub fixed_digits : ℕ → ℕ → List ℕ
+fixed_digits zero n = []
+fixed_digits (suc w) n = fixed_digits w (n / 10) ++ (48 + n % 10) ∷ []
+
+-- How many digits `n` has in decimal, at least one; `fuel` bounds the count, and 20 is enough for
+-- a `u64`.
+abbrev pub width_within : ℕ → ℕ → ℕ
+width_within zero n = 1
+width_within (suc fuel) n = cond (ltb n 10) 1 (suc (width_within fuel (n / 10)))
+
+abbrev pub decimal : ℕ → List ℕ
+decimal n = fixed_digits (width_within 20 n) n
+
+-- The major part and the fraction of a magnitude of minor units.
+abbrev pub major_of : ℕ → ℕ → ℕ
+major_of magnitude places = magnitude / 10 ^ places
+
+abbrev pub fraction_of : ℕ → ℕ → ℕ
+fraction_of magnitude places = magnitude % 10 ^ places
+
+-- "-" for a negative amount, then the symbol, the major part, and for places > 0 "." and the
+-- fraction padded to `places` digits.
+abbrev pub money_text : ℤ → ℕ → List ℕ → List ℕ
+money_text minor places symbol =
+    cond (ltb_ℤ minor (pos 0)) (45 ∷ []) []
+    ++ symbol
+    ++ decimal (major_of (magnitude minor) places)
+    ++ cond (eqb places 0) [] (46 ∷ fixed_digits places (fraction_of (magnitude minor) places))
 
 -- ---- Currency codes, as the bytes of their text
 

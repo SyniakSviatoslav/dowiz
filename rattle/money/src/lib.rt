@@ -12,6 +12,7 @@
 
 pub mod tax;
 pub mod fx;
+pub mod cart;
 
 ghost { from Rattle.money.specs use InI64, CheckedI64 };
 

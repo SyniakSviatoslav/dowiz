@@ -8,8 +8,9 @@ from RattleIntegers.Integer use
     floor_div, negative_part, negsuc, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, ◌≤ℤ◌
 from RattleIntegers.Proofs.Integer use integers
 from Rattle.money.specs use
-    InI128, PrefixSumsFit, eur_cents_exact, fx_exact, half_up, i128_greatest, live_amounts, ppm,
-    rust_rounding, sum_ℤ, tax_exclusive, tax_inclusive
+    InI128, PrefixSumsFit, eur_cents_exact, fraction_of, fx_exact, half_up, i128_greatest, live_amounts,
+    major_of, money_text, ppm, rust_rounding, sum_ℤ, tax_exclusive, tax_inclusive
+from native.Nat use div-add-mod', mod-lt, one-le-pow
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
@@ -76,6 +77,29 @@ overflow-shift-does-not-fit fits = absurd (omega fits.1.by_parts)
 pub sum_ℤ-append : (xs ys : List ℤ) → sum_ℤ (xs ++ ys) ≡ sum_ℤ xs +ℤ sum_ℤ ys
 sum_ℤ-append [] ys = grind integers
 sum_ℤ-append (x ∷ xs) ys = grind (integers, sum_ℤ-append xs ys)
+
+-- ---- Minor and major units (`cart::format_money`)
+
+-- The split is exact: the major part times 10^places plus the fraction is the amount again, and
+-- the fraction is below 10^places, so it fits the padded field.
+pub major-fraction-roundtrip : (m places : ℕ) → major_of m places * 10 ^ places + fraction_of m places ≡ m
+major-fraction-roundtrip m places = div-add-mod' m (10 ^ places)
+
+pub fraction-below : (m places : ℕ) → fraction_of m places < 10 ^ places
+fraction-below m places = mod-lt m (one-le-pow places 10 omega)
+
+-- The Rust tests' strings, as bytes: "€12.50" is the symbol's bytes then "12.50".
+pub text-1250-cents : money_text (pos 1250) 2 [] ≡ 49 ∷ 50 ∷ 46 ∷ 53 ∷ 48 ∷ []
+text-1250-cents = refl
+
+pub text-one-cent : money_text (pos 1) 2 [] ≡ 48 ∷ 46 ∷ 48 ∷ 49 ∷ []
+text-one-cent = refl
+
+pub text-negative : money_text (negsuc 749) 2 [] ≡ 45 ∷ 55 ∷ 46 ∷ 53 ∷ 48 ∷ []
+text-negative = refl
+
+pub text-lek : money_text (pos 1000) 0 [] ≡ 49 ∷ 48 ∷ 48 ∷ 48 ∷ []
+text-lek = refl
 
 -- ---- The ledger: what `ledger_sum` adds, on entries written as (id, is_earn, link, amount)
 

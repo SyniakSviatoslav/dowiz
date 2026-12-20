@@ -1,0 +1,258 @@
+//! The cart state machine: `crates/dowiz-core/src/cart.rs`.
+//!
+//! A line's key is (product id, options), compared byte for byte. Clauses see a `String` as the list
+//! of its bytes, so `specs.bytes_eq` is `==` on them.
+
+use std::string::String;
+use std::vec::Vec;
+
+ghost { from Rattle.money.specs use InI64, PrefixSumsFit };
+
+/// Every refusal of cart.rs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CartError {
+    /// "cart: negative qty rejected".
+    NegativeQty,
+    /// "cart: line total overflow".
+    LineTotalOverflow,
+    /// "cart: subtotal overflow".
+    SubtotalOverflow,
+}
+
+/// cart.rs:16.
+#[derive(Clone, Drop)]
+pub struct CartLine {
+    pub product_id: String,
+    pub options: String,
+    pub qty: i64,
+}
+
+/// cart.rs:25.
+#[derive(Clone, Drop)]
+pub struct PricedLine {
+    pub line: CartLine,
+    pub unit_price_minor: i64,
+    pub line_total_minor: i64,
+}
+
+/// cart.rs:35.
+#[derive(Clone, Drop)]
+pub struct Cart {
+    lines: Vec<CartLine>,
+}
+
+impl Cart {
+    /// cart.rs:40.
+    #[total]
+    pub fn new() -> Cart
+        ensures { result.lines ≡ [] }
+    {
+        Cart { lines: Vec::new() }
+    }
+
+    /// cart.rs:46. A negative quantity is refused and changes nothing; 0 removes the key; a key
+    /// already there has `qty` added, SATURATING at `i64::MAX` (README finding: the clamp is silent);
+    /// a new key is appended.
+    pub fn add(&mut self, product_id: &str, options: &str, qty: i64) -> Result<(), CartError>
+        ensures negative {
+            qty <ℤ pos 0 → (result ≡ Err types.CartError.NegativeQty) × (self.new.lines ≡ self.old.lines)
+        }
+        ensures removes {
+            qty ≡ pos 0 → (result ≡ Ok ()) × (self.new.lines ≡ specs.without
+              (λ l. specs.bytes_eq l.product_id product_id.now && specs.bytes_eq l.options options.now)
+              self.old.lines)
+        }
+        ensures merges {
+            pos 0 <ℤ qty → (i : ℕ) → specs.first_index
+              (λ l. specs.bytes_eq l.product_id product_id.now && specs.bytes_eq l.options options.now)
+              self.old.lines ≡ Some i
+              → (result ≡ Ok ()) × (length self.new.lines ≡ length self.old.lines)
+                × ((old : types.CartLine) → get_elem? self.old.lines i ≡ Some old
+                   → get_elem? self.new.lines i ≡ Some (record old { qty = specs.saturated_i64 (old.qty +ℤ qty) }))
+                × ((j : ℕ) → j ≢ i → get_elem? self.new.lines j ≡ get_elem? self.old.lines j)
+        }
+        ensures appends {
+            pos 0 <ℤ qty → specs.first_index
+              (λ l. specs.bytes_eq l.product_id product_id.now && specs.bytes_eq l.options options.now)
+              self.old.lines ≡ None
+              → (result ≡ Ok ())
+                × (self.new.lines ≡ self.old.lines ++ [ record { product_id = product_id.now; options = options.now; qty = qty } ])
+        }
+    {
+        if qty < 0 {
+            return Err(CartError::NegativeQty);
+        }
+        if qty == 0 {
+            self.remove(product_id, options);
+            return Ok(());
+        }
+        let mut i = 0;
+        while i < self.lines.len() {
+            if self.lines[i].product_id.as_str() == product_id && self.lines[i].options.as_str() == options {
+                self.lines[i].qty = self.lines[i].qty.saturating_add(qty);
+                return Ok(());
+            }
+            i += 1;
+        }
+        self.lines.push(CartLine { product_id: String::from(product_id), options: String::from(options), qty });
+        Ok(())
+    }
+
+    /// cart.rs:70. Drop every line with this key, keeping the order of the rest.
+    pub fn remove(&mut self, product_id: &str, options: &str)
+        ensures {
+            self.new.lines ≡ specs.without
+              (λ l. specs.bytes_eq l.product_id product_id.now && specs.bytes_eq l.options options.now)
+              self.old.lines
+        }
+    {
+        let mut kept = Vec::new();
+        let old = core::mem::replace(&mut self.lines, Vec::new());
+        for l in old {
+            if !(l.product_id.as_str() == product_id && l.options.as_str() == options) {
+                kept.push(l);
+            }
+        }
+        self.lines = kept;
+    }
+
+    /// cart.rs:75.
+    pub fn clear(&mut self)
+        ensures { self.new.lines ≡ [] }
+    {
+        self.lines = Vec::new();
+    }
+
+    /// cart.rs:79.
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.lines }
+    {
+        self.lines.len()
+    }
+
+    /// cart.rs:83.
+    #[total]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now.lines) 0 }
+    {
+        self.lines.is_empty()
+    }
+
+    /// cart.rs:88. Σ qty. The Rust `.sum()` is unchecked: two lines of `i64::MAX` and 1 overflow
+    /// (README finding). The port states the condition as a `requires`.
+    #[total]
+    pub fn item_count(&self) -> i64
+        requires { PrefixSumsFit (pos 0) (specs.map_ℤ (λ l. l.qty) self.now.lines) }
+        ensures { result ≡ specs.sum_ℤ (specs.map_ℤ (λ l. l.qty) self.now.lines) }
+    {
+        let mut total: i64 = 0;
+        for l in &self.lines {
+            total = total + l.qty;
+        }
+        total
+    }
+
+    /// cart.rs:95.
+    #[total]
+    pub fn lines(&self) -> &[CartLine]
+        ensures { result.now ≡ self.now.lines }
+    {
+        &self.lines
+    }
+
+    /// cart.rs:101. Price every line through `unit_price`. An accepted result has one priced line per
+    /// cart line, in order, each total `qty × unit`, and a subtotal equal to the sum of the line totals.
+    /// What `unit_price` answers is not in the contract: the closure has none.
+    pub fn price<F: Fn(&str) -> i64 + Unconditional>(&self, unit_price: F) -> Result<(Vec<PricedLine>, i64), CartError>
+        ensures {
+            (priced : List types.PricedLine) (total : ℤ) → result ≡ Ok (priced, total)
+              → (specs.map_of (λ p. p.line) priced ≡ self.now.lines)
+                × ((p : types.PricedLine) → specs.Member p priced
+                   → p.line_total_minor ≡ p.line.qty *ℤ p.unit_price_minor)
+                × (total ≡ specs.sum_ℤ (specs.map_ℤ (λ p. p.line_total_minor) priced))
+                × PrefixSumsFit (pos 0) (specs.map_ℤ (λ p. p.line_total_minor) priced)
+        }
+    {
+        let mut total: i64 = 0;
+        let mut out = Vec::new();
+        for l in &self.lines {
+            let unit = unit_price(l.product_id.as_str());
+            let line_total = match l.qty.checked_mul(unit) {
+                Some(t) => t,
+                None => return Err(CartError::LineTotalOverflow),
+            };
+            total = match total.checked_add(line_total) {
+                Some(t) => t,
+                None => return Err(CartError::SubtotalOverflow),
+            };
+            out.push(PricedLine { line: l.clone(), unit_price_minor: unit, line_total_minor: line_total });
+        }
+        Ok((out, total))
+    }
+
+    /// cart.rs:128. Drop the lines whose product `unit_price` no longer knows. What is left is a
+    /// sublist of what was there, in order; which lines go is the closure's answer, and it has no
+    /// contract.
+    pub fn reconcile<F: Fn(&str) -> Option<i64> + Unconditional>(&mut self, unit_price: F)
+        ensures { specs.Sublist self.new.lines self.old.lines }
+    {
+        let mut kept = Vec::new();
+        let old = core::mem::replace(&mut self.lines, Vec::new());
+        for l in old {
+            if unit_price(l.product_id.as_str()).is_some() {
+                kept.push(l);
+            }
+        }
+        self.lines = kept;
+    }
+}
+
+/// cart.rs:145. Minor units as text: "-" when negative, the symbol, the major part, and for
+/// `decimals > 0` a point and the fraction padded to `decimals` digits.
+///
+/// The Rust `10u64.pow(decimals)` overflows at `decimals ≥ 20` (README finding; the currencies
+/// in use have 0 or 2). The port states `decimals < 20` as a `requires`.
+pub fn format_money(minor: i64, decimals: u32, symbol: &str) -> String
+    requires { decimals < 20 }
+    ensures { result ≡ specs.money_text minor decimals symbol.now }
+{
+    let mut out = String::new();
+    if minor < 0 {
+        out.push_str("-");
+    }
+    out.push_str(symbol);
+    let m = minor.unsigned_abs();
+    let base = 10u64.pow(decimals);
+    push_decimal(&mut out, m / base);
+    if decimals != 0 {
+        out.push_str(".");
+        push_fixed(&mut out, m % base, decimals);
+    }
+    out
+}
+
+/// The decimal digits of `n`, at least one.
+fn push_decimal(out: &mut String, n: u64)
+    ensures { out.new ≡ out.old ++ specs.decimal n }
+{
+    let mut width: u32 = 1;
+    let mut rest = n / 10;
+    while rest != 0 {
+        width += 1;
+        rest = rest / 10;
+    }
+    push_fixed(out, n, width);
+}
+
+/// The last `width` digits of `n`, zero-padded, most significant first.
+fn push_fixed(out: &mut String, n: u64, width: u32)
+    requires { width ≤ 20 }
+    ensures { out.new ≡ out.old ++ specs.fixed_digits width n }
+{
+    if width == 0 {
+        return;
+    }
+    push_fixed(out, n / 10, width - 1);
+    out.push(char::from(b'0' + (n % 10) as u8));
+}

@@ -93,6 +93,27 @@ amount only through the caller (pay.rs:181 refuses `amount < 1` before `settle`)
 gives `convert(-2000, 975_000) = -1949` where the exact value is -1950 (finding 1's rounding,
 inferred from the formula).
 
+## cart.rs: function by function
+
+| Rattle | Rust | Contract |
+|---|---|---|
+| `Cart::new` | cart.rs:40 | no lines |
+| `Cart::add` | cart.rs:46 | negative refused, nothing changed; 0 removes the key; a key present gets `saturated(qty + old)` at its index, other lines unchanged; a new key is appended |
+| `Cart::remove` | cart.rs:70 | every line with the key dropped, the rest in order |
+| `Cart::clear` | cart.rs:75 | no lines |
+| `Cart::len`, `is_empty`, `lines` | cart.rs:79, 83, 95 | the length, whether it is 0, the lines |
+| `Cart::item_count` | cart.rs:88 | Σ qty, under a `requires` that every partial sum fits (finding 7) |
+| `Cart::price` | cart.rs:101 | an accepted result has one priced line per cart line in order, each total `qty × unit`, subtotal = Σ line totals, every partial sum fitting |
+| `Cart::reconcile` | cart.rs:128 | the lines left are a sublist of the old, in order |
+| `format_money` | cart.rs:145 | `specs.money_text`, under `requires decimals < 20` (finding 8) |
+
+Ported 11 of 11 functions. `price` and `reconcile` take the closure with an `Unconditional` bound
+and say nothing of its answers, which have no contract in the Rust code either; `price`'s "every
+refusal is an overflow" is in the code, not the contract. `format_money` writes digits with two
+helpers (`push_decimal`, `push_fixed`) where the Rust code uses `format!`. The minor/major split is
+exact (`Laws.major-fraction-roundtrip`, `Laws.fraction-below`), and the Rust tests' strings are
+`Laws.text-*`.
+
 ## Findings on the Rust code
 
 1. **money.rs:337, rounding below zero.** `(prod + b/2) / b` in `i128` rounds toward zero after the
@@ -120,3 +141,11 @@ inferred from the formula).
 5. **money.rs:250, currencies mixed.** `ledger_sum` adds `amount.minor` of every currency:
    `[Earn{1, 1000 ALL}, Earn{2, 1000 EUR}]` sums to 2000, the cross-currency sum money.rs:29-32 says
    must never happen (inferred from the code).
+6. **cart.rs:59, a silent clamp.** Adding to an existing line uses `saturating_add`: after
+   `add("p", "", i64::MAX)`, `add("p", "", 1)` returns `Ok(())` and the quantity stays `i64::MAX`;
+   the 1 is lost with no refusal (inferred from the code). The port keeps the clamp in its contract.
+7. **cart.rs:89, unchecked sum.** `item_count` sums with `.sum()`: lines `("a", i64::MAX)` and
+   `("b", 1)` overflow (inferred from the code). The port states the condition as a `requires`.
+8. **cart.rs:148, `10u64.pow(decimals)`.** It overflows for `decimals ≥ 20`, a panic under overflow
+   checks (inferred from the code). Latent: `Currency::minor_units` gives 0 or 2. The port states
+   `decimals < 20` as a `requires`.
