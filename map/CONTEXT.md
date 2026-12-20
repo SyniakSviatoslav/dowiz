@@ -29,7 +29,7 @@ drift; where the column says none, the pair is kept in step by hand.
 | every `ui-*` app | `ui-lib` | ES module import of `/lib/...` | [effects/modules.md](effects/modules.md), section `ui-lib` | `tools/gates/sw-shell.sh`: each service worker lists every module its page imports |
 | every `ui-*` app | `worker-api` | HTTP: the 269 routes | [routes](modules/worker-api/effects/routes.md) | `tools/gates/body-fields.mjs` (browser senders against the Worker's body structs), `tools/gates/ui-reach.sh` (no route without a screen) |
 | `ui-lib` | `dowiz-core` | generated file `workers/api/public/lib/vocab.js`, written by `tools/gen-vocab` | `tools/gen-vocab/src/read.rs:132` | `tools/gates/vocab.sh`, `tools/gates/vocabulary.sh` |
-| `ui-*`, `worker-api` | `dowiz-core` | the set of order event kinds, spelled in Rust and in the browser | `tools/gates/event-kinds.sh` | that gate |
+| `ui-*` | `dowiz-hub` | the set of order event kinds, spelled in Rust (`crates/dowiz-hub/src/event.rs:15`) and in the browser | `tools/gates/event-kinds.sh:21-22` | that gate |
 | `ui-room`, `ui-store` | `dowiz-hub`, `einfile` | committed wasm (`tablet.wasm`, `board.wasm`, `verify.wasm`) built from crates | `crates/dowiz-hub-wasm/tablet.sh:72`, `crates/dowiz-canvas/build.sh:42`, `crates/dowiz-hub-wasm/verify.sh:52` | the `.wasm.src` digest, checked at deploy (`tools/deploy/deploy.sh:91-93`) for the tablet |
 | every `ui-*` app | every other | one language set across all dictionaries | `tools/gates/langs.mjs` | that gate |
 | `ui-platform` lessons | every app's controls | a lesson names a control that exists | `tools/gates/learn.sh` | that gate |
