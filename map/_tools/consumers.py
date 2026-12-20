@@ -83,10 +83,10 @@ ASSET = r"[\"'(/](%s)/[\w./-]+\.(js|mjs|css|html|wasm|json)"
 # (module, universe, path prefixes it owns, name pattern or None). A file no prefix owns belongs to `documents`.
 MODULES = [
     ("worker-api", "live", ["workers/api/"], r"workers/api\b"),
-    ("ui-lib", "live", [P + "lib/", P + "sw.js", P + "app.js", P + "_headers", P + "tsconfig.json", "tools/gen-vocab/"], ASSET % "lib"),
+    ("ui-lib", "live", [P + "lib/", P + "_headers", P + "tsconfig.json", "tools/gen-vocab/"], ASSET % "lib"),
     ("ui-admin", "live", [P + "admin/"], ASSET % "admin"),
     ("ui-kit", "live", [P + "kit/", P + "ui-gallery/"], ASSET % "kit"),
-    ("ui-store", "live", [P + "store/"], ASSET % "store"),
+    ("ui-store", "live", [P + "store/", P + "sw.js", P + "app.js"], ASSET % "store"),
     ("ui-room", "live", [P + "room/", "crates/dowiz-hub-wasm/", "crates/dowiz-canvas/"], ASSET % "room"),
     ("ui-courier", "live", [P + "courier/"], ASSET % "courier"),
     ("ui-platform", "live", [P + "platform/", P + "wiki/", P + "learn/"], ASSET % "platform|wiki|learn"),
