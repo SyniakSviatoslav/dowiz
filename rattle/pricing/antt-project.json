@@ -1,0 +1,11 @@
+{
+  "name": "Rattle.pricing.specs",
+  "src": "specs",
+  "mounts": {
+    "std": "/root/rattle-src/rattle/antt/lib",
+    "native": "/root/rattle-src/rattle/antt/lib/native",
+    "RattleIntegers": "/root/rattle-src/rattle/rattle/logic/semantics/integers",
+    "Rattle.money.specs": "../money/specs"
+  },
+  "native-extensions": ["nat"]
+}

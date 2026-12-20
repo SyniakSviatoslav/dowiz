@@ -1,0 +1,155 @@
+-- What the contracts of the pricing crate say: how dowiz prices a basket, in mathematical integers.
+--
+-- Plain AnTT over `std`, `native`, `RattleIntegers` and the money crate's specs, so that AnTT alone
+-- can check it. The crate's own types never appear here: a clause passes their fields in, or the
+-- projections that read them (`λ g. g.options`, `λ o. o.id`).
+--
+-- The Rust originals: `workers/api/src/services/ordering/pricing.rs` (price_basket, own_rate) and
+-- `crates/dowiz-hub/src/modifiers.rs` (price).
+
+pub mod Laws
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use ltb_ℤ, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none as None, some as Some
+from std.Path use ◌≡◌
+from native.List use length
+from Rattle.money.specs use InI64, PrefixSumsFit, bytes_eq, map_ℤ, ppm, saturated_i64, sum_ℤ
+
+-- ---- Lists
+
+abbrev pub all_of : {E : Type 0} → (E → Bool) → List E → Bool
+all_of p [] = true
+all_of p (e ∷ es) = p e && all_of p es
+
+abbrev pub any_of : {E : Type 0} → (E → Bool) → List E → Bool
+any_of p [] = false
+any_of p (e ∷ es) = p e || any_of p es
+
+-- `chosen.iter().any(|c| c == id)`: a text among texts, byte for byte.
+abbrev pub mem_bytes : List ℕ → List (List ℕ) → Bool
+mem_bytes id chosen = any_of (λ c. bytes_eq c id) chosen
+
+-- The first element that `hit` takes. A map with unique keys answers the same.
+abbrev pub lookup : {E : Type 0} → (E → Bool) → List E → Option E
+lookup hit [] = None
+lookup hit (e ∷ es) = cond (hit e) (Some e) (lookup hit es)
+
+-- An index counted from `k` elements further in.
+abbrev pub offset : ℕ → Option ℕ → Option ℕ
+offset k None = None
+offset k (Some i) = Some (k + i)
+
+-- ---- One line's options (`modifiers::price`, modifiers.rs:245-288)
+
+-- The options of one group that the customer chose, in the group's order (modifiers.rs:257-261).
+abbrev pub picked_of : {O : Type 0} → (O → List ℕ) → List (List ℕ) → List O → List O
+picked_of id chosen [] = []
+picked_of id chosen (o ∷ os) = cond (mem_bytes (id o) chosen) (o ∷ picked_of id chosen os) (picked_of id chosen os)
+
+-- Whether some option of some group carries this id (modifiers.rs:248).
+abbrev pub on_dish : {G O : Type 0} → (G → List O) → (O → List ℕ) → List ℕ → List G → Bool
+on_dish options id target groups = any_of (λ g. any_of (λ o. bytes_eq (id o) target) (options g)) groups
+
+-- `g.min >= 1`: what "required" means (modifiers.rs:39-41).
+abbrev pub required : ℤ → Bool
+required min = not (ltb_ℤ min (pos 1))
+
+-- One group's rules, for `n` options picked (modifiers.rs:264-286): none picked is allowed only when
+-- the group is not required; otherwise at most `max` (0 is no ceiling), at least `min`, and every
+-- picked option available.
+-- `g.max > 0 && n > g.max` refuses; `max` is never negative after `groups_of` (`.max(0)`,
+-- modifiers.rs:131), but the rule is written for any `max`, as the Rust comparison is.
+abbrev pub within_max : ℤ → ℤ → Bool
+within_max max n = not (ltb_ℤ (pos 0) max) || not (ltb_ℤ max n)
+
+abbrev pub group_ok : {O : Type 0} → (O → Bool) → ℤ → ℤ → List O → Bool
+group_ok available min max [] = not (required min)
+group_ok available min max (o ∷ os) =
+    within_max max (pos (length (o ∷ os))) && not (ltb_ℤ (pos (length (o ∷ os))) min)
+      && all_of available (o ∷ os)
+
+-- A selection the Rust code accepts: every chosen id is on the dish, and every group's rules hold.
+abbrev pub selection_ok :
+    {G O : Type 0} → (options : G → List O) (id : O → List ℕ) (available : O → Bool)
+    (min : G → ℤ) (max : G → ℤ) (chosen : List (List ℕ)) (groups : List G) → Bool
+selection_ok options id available min max chosen groups =
+    all_of (λ c. on_dish options id c groups) chosen
+      && all_of (λ g. group_ok available (min g) (max g) (picked_of id chosen (options g))) groups
+
+-- The deltas the Rust code adds, in its order: group by group, each group's picked options in order.
+abbrev pub deltas :
+    {G O : Type 0} → (options : G → List O) (id : O → List ℕ) (delta : O → ℤ)
+    (chosen : List (List ℕ)) → List G → List ℤ
+deltas options id delta chosen [] = []
+deltas options id delta chosen (g ∷ gs) =
+    map_ℤ delta (picked_of id chosen (options g)) ++ deltas options id delta chosen gs
+
+-- `delta = delta.saturating_add(d)` over the list, from `start` (modifiers.rs:283). NOT the sum: once
+-- a partial value leaves the `i64` range it is clamped there (`Laws.sat_sum-clamps`).
+abbrev pub sat_sum : ℤ → List ℤ → ℤ
+sat_sum start [] = start
+sat_sum start (d ∷ ds) = sat_sum (saturated_i64 (start +ℤ d)) ds
+
+-- ---- One line's price (`price_basket`, pricing.rs:114-162)
+
+-- `(price + chosen.delta).max(0)` (pricing.rs:148), on a value that fits.
+abbrev pub floor0 : ℤ → ℤ
+floor0 x = cond (ltb_ℤ x (pos 0)) (pos 0) x
+
+-- `own_rate` (pricing.rs:170-180) with `RatePpm::parse` (tax.rs:60-86) on the decimal text of a
+-- `u64`: the field absent or null gives no rate of its own; a `u64` up to 1 000 000 is that rate;
+-- anything else is refused (`None` here). The field is `None` (absent or null), `Some None` (a value
+-- `as_u64` does not read) or `Some (Some n)`.
+abbrev pub own_rate_value : Option (Option ℕ) → Option (Option ℕ)
+own_rate_value None = Some None
+own_rate_value (Some None) = None
+own_rate_value (Some (Some n)) = cond (leb n ppm) (Some (Some n)) None
+
+-- `p.get("name").and_then(as_str).unwrap_or(product_id)` (pricing.rs:151-155).
+abbrev pub name_or : Option (List ℕ) → List ℕ → List ℕ
+name_or None id = id
+name_or (Some name) id = name
+
+-- Everything one accepted line holds, given the record's fields and the selection's verdict and
+-- delta: the quantity in range, the record readable, available and priced at `pr ≥ 0`, the options
+-- accepted, `pr + delta` fitting, the unit `max(0, pr + delta)` and the line total `unit × quantity`
+-- fitting. `vat` is the record's field, `line_vat` the rate the line carries.
+abbrev pub LinePriced :
+    (quantity : ℤ) (readable : Bool) (available : Option Bool) (price : Option ℤ)
+    (selection : Bool) (delta : ℤ) (vat : Option (Option ℕ)) (line_vat : Option ℕ)
+    (unit : ℤ) (total : ℤ) → Type 0
+LinePriced quantity readable available price selection delta vat line_vat unit total =
+    (pos 1 ≤ℤ quantity) × (quantity ≤ℤ pos 99) × (readable ≡ true) × (available ≡ Some true)
+    × (selection ≡ true) × (own_rate_value vat ≡ Some line_vat)
+    × elim price [
+      | None ↦ ⊥
+      | Some pr ↦ (pos 0 ≤ℤ pr) × InI64 (pr +ℤ delta) × (unit ≡ floor0 (pr +ℤ delta))
+                   × InI64 (unit *ℤ quantity) × (total ≡ unit *ℤ quantity)
+    ]
+
+-- The checks before the arithmetic all passed, so only an overflow can refuse the line now.
+abbrev pub ChecksPass :
+    (quantity : ℤ) (readable : Bool) (available : Option Bool) (price : Option ℤ)
+    (selection : Bool) (vat : Option (Option ℕ)) → Type 0
+ChecksPass quantity readable available price selection vat =
+    (pos 1 ≤ℤ quantity) × (quantity ≤ℤ pos 99) × (readable ≡ true) × (available ≡ Some true)
+    × (selection ≡ true) × ((r : Option ℕ) × (own_rate_value vat ≡ Some r))
+    × elim price [ None ↦ ⊥ | Some pr ↦ pos 0 ≤ℤ pr ]
+
+-- The line totals a basket sums, its subtotal and the bound the port keeps.
+abbrev pub subtotal_of : List ℤ → ℤ
+subtotal_of = sum_ℤ
+
+abbrev pub SubtotalFits : List ℤ → Type 0
+SubtotalFits totals = PrefixSumsFit (pos 0) totals
+
+-- The bytes of the three station words (bell_route.rs:63-69).
+abbrev pub word_bar : List ℕ
+word_bar = 98 ∷ 97 ∷ 114 ∷ []
+
+abbrev pub word_sushi : List ℕ
+word_sushi = 115 ∷ 117 ∷ 115 ∷ 104 ∷ 105 ∷ []

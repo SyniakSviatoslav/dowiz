@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# A reference model of dowiz's basket pricer (workers/api/src/services/ordering/pricing.rs and
+# crates/dowiz-hub/src/modifiers.rs) in Rattle. Not part of any Cargo build or CI. Its specs import
+# the money crate's (`Rattle.money.specs`), hence the dependency.
+rattle_library(
+    name = "pricing",
+    deps = [
+        "@rattle//library/std",
+        "//rattle/money",
+    ],
+)

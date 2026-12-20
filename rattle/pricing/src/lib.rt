@@ -1,0 +1,363 @@
+//! What a basket costs, and every reason it cannot be priced: the Worker's pricer,
+//! `workers/api/src/services/ordering/pricing.rs`, ported to Rattle as an UNCHECKED reference.
+//!
+//! Production stays Rust. This crate keeps the Rust behaviour and says it in contracts, with two
+//! departures named in `README.md`: the catalogue arrives as records already read from their JSON
+//! (decision D1), and where the Rust code's `+` and `*` would wrap silently in the release wasm the
+//! port REFUSES, with a variant per step (decision D2, findings F1 and F2). Nothing else is mended.
+//!
+//! There is no rounding on this path: every price, delta and total is an integer in minor units.
+
+#![targets("x86_64-linux")]
+
+pub mod modifiers;
+
+use std::string::String;
+use std::vec::Vec;
+use modifiers::{Group, ModError};
+
+ghost { from Rattle.pricing.specs use LinePriced, ChecksPass, floor0, lookup, name_or, own_rate_value, selection_ok, sat_sum, deltas };
+ghost { from Rattle.money.specs use InI64, PrefixSumsFit, bytes_eq, map_ℤ, sum_ℤ, first_index, ppm };
+
+/// Where a line is made (`bell_route.rs:26-32`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Station {
+    Kitchen,
+    Sushi,
+    Bar,
+}
+
+/// A catalogue record as `price_basket` reads it (pricing.rs:123-147), already out of its JSON
+/// (decision D1). Each field is what the Rust code's reader answers:
+/// `readable` is `serde_json::from_str(..).is_ok()`; `available` is `get("available").as_bool()`;
+/// `price` is `get("price").as_i64()`; `name` is `get("name").as_str()`; `vat_ppm` is `None` for an
+/// absent or null field, `Some(None)` for a value `as_u64` does not read, `Some(Some(n))` for a `u64`;
+/// `groups` is `groups_of(record)`; `station` is `get("station").as_str()`.
+#[derive(Clone, Drop)]
+pub struct Product {
+    pub id: String,
+    pub readable: bool,
+    pub available: Option<bool>,
+    pub price: Option<i64>,
+    pub name: Option<String>,
+    pub vat_ppm: Option<Option<u64>>,
+    pub groups: Vec<Group>,
+    pub station: Option<String>,
+}
+
+/// pricing.rs:97-101. Owned here, borrowed in the Rust code.
+#[derive(Clone, Drop)]
+pub struct Want {
+    pub product_id: String,
+    pub modifier_ids: Vec<String>,
+    pub quantity: i64,
+}
+
+/// pricing.rs:28-46. `vat_ppm` is the `RatePpm`'s `u32`.
+#[derive(Clone, Drop)]
+pub struct Line {
+    pub product_id: String,
+    pub name: String,
+    pub modifier_ids: Vec<String>,
+    pub quantity: i64,
+    pub unit_price: i64,
+    pub vat_ppm: Option<u32>,
+    pub station: Station,
+}
+
+/// pricing.rs:50-53.
+#[derive(Clone, Drop)]
+pub struct Basket {
+    pub lines: Vec<Line>,
+    pub subtotal: i64,
+}
+
+/// Why a record or its rate is unreadable. The Rust code carries a message string.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Unread {
+    /// `serde_json::from_str` refused the record (pricing.rs:123-126).
+    Json,
+    /// "vat_ppm: {v} is not an integer in parts per million" (pricing.rs:177).
+    VatNotUnsigned,
+    /// `RatePpm::parse`: "rate: too large for u32 parts per million" (tax.rs:79).
+    VatTooLarge,
+    /// `RatePpm::parse`: "rate: above 100% (1000000 ppm)" (tax.rs:82).
+    VatAboveMax,
+}
+
+/// pricing.rs:61-68, plus the three overflow refusals the Rust code does not have (decision D2).
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum Refusal {
+    Quantity,
+    Unknown(String),
+    Unreadable(String, Unread),
+    Unavailable(String),
+    NoPrice(String),
+    Options(String, ModError),
+    /// PORT ONLY. `price + chosen.delta` does not fit an `i64`; Rust wraps (pricing.rs:148, F2).
+    UnitOverflow(String),
+    /// PORT ONLY. `unit_price * quantity` does not fit; Rust wraps (pricing.rs:149, F1).
+    LineOverflow(String),
+    /// PORT ONLY. `subtotal + line` does not fit; Rust wraps (pricing.rs:149, F1).
+    SubtotalOverflow(String),
+}
+
+impl Refusal {
+    /// pricing.rs:85-91. The port's overflow refusals answer 400, as the kernel's own overflow
+    /// refusal does on checkout (storefront.rs:740-749 answers `idem.refused(.., 400, ..)`).
+    #[total]
+    pub fn status(&self) -> u16
+        ensures four_hundred {
+            (self.now ≡ types.Refusal.Quantity) ⊎ ((s : List ℕ) × (self.now ≡ types.Refusal.Unknown s))
+              → result ≡ 400
+        }
+        ensures four_oh_nine { (s : List ℕ) → self.now ≡ types.Refusal.NoPrice s → result ≡ 409 }
+        ensures five_hundred { (s : List ℕ) (u : types.Unread) → self.now ≡ types.Refusal.Unreadable s u → result ≡ 500 }
+    {
+        match self {
+            Refusal::Quantity => 400,
+            Refusal::Unknown(_) => 400,
+            Refusal::Options(_, _) => 400,
+            Refusal::Unavailable(_) => 409,
+            Refusal::NoPrice(_) => 409,
+            Refusal::Unreadable(_, _) => 500,
+            Refusal::UnitOverflow(_) => 400,
+            Refusal::LineOverflow(_) => 400,
+            Refusal::SubtotalOverflow(_) => 400,
+        }
+    }
+}
+
+/// `RatePpm::parse(&n.to_string())` (tax.rs:60-86) on the decimal text of a `u64`: the text is never
+/// empty, never signed and all digits, so only the two range checks can refuse.
+#[total]
+pub fn rate_of_u64(n: u64) -> Result<u32, Unread>
+    ensures ok { (r : ℕ) → result ≡ Ok r → (r ≡ n) × (n ≤ ppm) }
+    ensures within { n ≤ ppm → result ≡ Ok n }
+    ensures too_large { 2 ^ 32 ≤ n → result ≡ Err types.Unread.VatTooLarge }
+    ensures above { ppm < n → n < 2 ^ 32 → result ≡ Err types.Unread.VatAboveMax }
+{
+    if n > 4_294_967_295 {
+        return Err(Unread::VatTooLarge);
+    }
+    if n > 1_000_000 {
+        return Err(Unread::VatAboveMax);
+    }
+    Ok(n as u32)
+}
+
+/// pricing.rs:170-180. The record's own rate: absent or null is `None`, a `u64` within range is that
+/// rate, anything else is refused (never "use the default").
+#[total]
+pub fn own_rate(vat: Option<Option<u64>>) -> Result<Option<u32>, Unread>
+    ensures ok { (r : Option ℕ) → result ≡ Ok r → own_rate_value vat ≡ Some r }
+    ensures refused { (u : types.Unread) → result ≡ Err u → own_rate_value vat ≡ None }
+{
+    match vat {
+        None => Ok(None),
+        Some(None) => Err(Unread::VatNotUnsigned),
+        Some(Some(n)) => match rate_of_u64(n) {
+            Ok(r) => Ok(Some(r)),
+            Err(u) => Err(u),
+        },
+    }
+}
+
+/// `Station::of_line` (bell_route.rs:63-69): `"bar"`, `"sushi"`, and the kitchen for anything else.
+#[total]
+pub fn station_of(station: &Option<String>) -> Station
+    ensures bar { (s : List ℕ) → station.now ≡ Some s → bytes_eq s specs.word_bar ≡ true → result ≡ types.Station.Bar }
+    ensures sushi { (s : List ℕ) → station.now ≡ Some s → bytes_eq s specs.word_sushi ≡ true → result ≡ types.Station.Sushi }
+    ensures kitchen { station.now ≡ None → result ≡ types.Station.Kitchen }
+{
+    match station {
+        Some(s) => {
+            if s.as_str() == "bar" {
+                Station::Bar
+            } else if s.as_str() == "sushi" {
+                Station::Sushi
+            } else {
+                Station::Kitchen
+            }
+        }
+        None => Station::Kitchen,
+    }
+}
+
+/// The catalogue lookup `|id| nodes.product(id)` (storefront.rs:568): the first record with this
+/// id. The object answers from a map, so ids are unique there and the first is the only one.
+#[total]
+pub fn find(catalogue: &[Product], id: &str) -> Option<usize>
+    ensures { result ≡ first_index (λ p. bytes_eq p.id id.now) catalogue.now }
+{
+    let mut i: usize = 0;
+    while i < catalogue.len() {
+        if catalogue[i].id.as_str() == id {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// One line of `price_basket`'s loop (pricing.rs:115-162), in the Rust order of checks: quantity,
+/// lookup, readable, available, price, options, rate, station, then the arithmetic. Answers the
+/// line and its total `unit_price × quantity`.
+#[total]
+pub fn price_line(catalogue: &[Product], w: &Want) -> Result<(Line, i64), Refusal>
+    ensures priced {
+        (l : types.Line) (total : ℤ) → result ≡ Ok (l, total)
+          → (p : types.Product) × (lookup (λ e. bytes_eq e.id w.now.product_id) catalogue.now ≡ Some p)
+            × LinePriced w.now.quantity p.readable p.available p.price
+                (selection_ok (λ g. g.options) (λ o. o.id) (λ o. o.available) (λ g. g.min) (λ g. g.max)
+                   w.now.modifier_ids p.groups)
+                (sat_sum (pos 0) (deltas (λ g. g.options) (λ o. o.id) (λ o. o.price_delta) w.now.modifier_ids p.groups))
+                p.vat_ppm l.vat_ppm l.unit_price total
+            × (l.product_id ≡ w.now.product_id) × (l.quantity ≡ w.now.quantity)
+            × (l.modifier_ids ≡ w.now.modifier_ids) × (l.name ≡ name_or p.name w.now.product_id)
+    }
+    ensures quantity {
+        (w.now.quantity <ℤ pos 1) ⊎ (pos 99 <ℤ w.now.quantity) → result ≡ Err types.Refusal.Quantity
+    }
+    ensures unknown {
+        (pos 1 ≤ℤ w.now.quantity) → (w.now.quantity ≤ℤ pos 99)
+          → lookup (λ e. bytes_eq e.id w.now.product_id) catalogue.now ≡ None
+          → result ≡ Err (types.Refusal.Unknown w.now.product_id)
+    }
+    ensures unit_overflow {
+        (s : List ℕ) → result ≡ Err (types.Refusal.UnitOverflow s)
+          → (p : types.Product) × (lookup (λ e. bytes_eq e.id w.now.product_id) catalogue.now ≡ Some p)
+            × ChecksPass w.now.quantity p.readable p.available p.price
+                (selection_ok (λ g. g.options) (λ o. o.id) (λ o. o.available) (λ g. g.min) (λ g. g.max)
+                   w.now.modifier_ids p.groups)
+                p.vat_ppm
+            × ((pr : ℤ) → p.price ≡ Some pr
+                 → InI64 (pr +ℤ sat_sum (pos 0) (deltas (λ g. g.options) (λ o. o.id) (λ o. o.price_delta) w.now.modifier_ids p.groups))
+                 → ⊥)
+    }
+    ensures line_overflow {
+        (s : List ℕ) → result ≡ Err (types.Refusal.LineOverflow s)
+          → (p : types.Product) × (lookup (λ e. bytes_eq e.id w.now.product_id) catalogue.now ≡ Some p)
+            × ((pr : ℤ) → p.price ≡ Some pr
+                 → InI64 (floor0 (pr +ℤ sat_sum (pos 0) (deltas (λ g. g.options) (λ o. o.id) (λ o. o.price_delta) w.now.modifier_ids p.groups))
+                          *ℤ w.now.quantity)
+                 → ⊥)
+    }
+{
+    // FIRST, as in the Rust code: a quantity out of range makes every number after it meaningless.
+    if w.quantity < 1 || w.quantity > 99 {
+        return Err(Refusal::Quantity);
+    }
+    let p = match find(catalogue, w.product_id.as_str()) {
+        Some(i) => &catalogue[i],
+        None => return Err(Refusal::Unknown(w.product_id.clone())),
+    };
+    if !p.readable {
+        return Err(Refusal::Unreadable(w.product_id.clone(), Unread::Json));
+    }
+    // A record with no `available` field is not available (pricing.rs:127-132).
+    let available = match p.available {
+        Some(b) => b,
+        None => false,
+    };
+    if !available {
+        return Err(Refusal::Unavailable(w.product_id.clone()));
+    }
+    let price = match p.price {
+        Some(x) => {
+            if x >= 0 {
+                x
+            } else {
+                return Err(Refusal::NoPrice(w.product_id.clone()));
+            }
+        }
+        None => return Err(Refusal::NoPrice(w.product_id.clone())),
+    };
+    let chosen = match modifiers::price(p.groups.as_slice(), w.modifier_ids.as_slice()) {
+        Ok(c) => c,
+        Err(e) => return Err(Refusal::Options(w.product_id.clone(), e)),
+    };
+    let vat_ppm = match own_rate(p.vat_ppm) {
+        Ok(v) => v,
+        Err(u) => return Err(Refusal::Unreadable(w.product_id.clone(), u)),
+    };
+    let station = station_of(&p.station);
+    // pricing.rs:148 `(price + chosen.delta).max(0)`: Rust wraps on overflow (F2); the port refuses.
+    let raw = match price.checked_add(chosen.delta) {
+        Some(u) => u,
+        None => return Err(Refusal::UnitOverflow(w.product_id.clone())),
+    };
+    let unit_price = if raw < 0 { 0 } else { raw };
+    // pricing.rs:149 `unit_price * w.quantity`: Rust wraps on overflow (F1); the port refuses.
+    let total = match unit_price.checked_mul(w.quantity) {
+        Some(t) => t,
+        None => return Err(Refusal::LineOverflow(w.product_id.clone())),
+    };
+    let name = match &p.name {
+        Some(n) => n.clone(),
+        None => w.product_id.clone(),
+    };
+    let line = Line {
+        product_id: w.product_id.clone(),
+        name,
+        modifier_ids: w.modifier_ids.clone(),
+        quantity: w.quantity,
+        unit_price,
+        vat_ppm,
+        station,
+    };
+    Ok((line, total))
+}
+
+/// pricing.rs:108. Price a basket against the catalogue, or refuse it.
+///
+/// An accepted basket has one line per want, in order, each priced as `price_line` says, and a
+/// subtotal equal to the sum of the line totals `unit_price × quantity`, every partial sum fitting an
+/// `i64`. The first want whose quantity is out of range is refused before anything is looked up.
+/// A sum that does not fit is refused (`SubtotalOverflow`), where the Rust code wraps (F1).
+#[total]
+pub fn price_basket(catalogue: &[Product], want: &[Want]) -> Result<Basket, Refusal>
+    ensures priced {
+        (b : types.Basket) → result ≡ Ok b
+          → (length b.lines ≡ length want.now)
+            × ((i : ℕ) (w : types.Want) → get_elem? want.now i ≡ Some w
+                 → (l : types.Line) × (get_elem? b.lines i ≡ Some l)
+                   × (p : types.Product) × (lookup (λ e. bytes_eq e.id w.product_id) catalogue.now ≡ Some p)
+                   × LinePriced w.quantity p.readable p.available p.price
+                       (selection_ok (λ g. g.options) (λ o. o.id) (λ o. o.available) (λ g. g.min) (λ g. g.max)
+                          w.modifier_ids p.groups)
+                       (sat_sum (pos 0) (deltas (λ g. g.options) (λ o. o.id) (λ o. o.price_delta) w.modifier_ids p.groups))
+                       p.vat_ppm l.vat_ppm l.unit_price (l.unit_price *ℤ l.quantity)
+                   × (l.product_id ≡ w.product_id) × (l.quantity ≡ w.quantity)
+                   × (l.modifier_ids ≡ w.modifier_ids) × (l.name ≡ name_or p.name w.product_id))
+            × (b.subtotal ≡ sum_ℤ (map_ℤ (λ l. l.unit_price *ℤ l.quantity) b.lines))
+            × PrefixSumsFit (pos 0) (map_ℤ (λ l. l.unit_price *ℤ l.quantity) b.lines)
+    }
+    ensures first_quantity {
+        (w : types.Want) → get_elem? want.now 0 ≡ Some w
+          → (w.quantity <ℤ pos 1) ⊎ (pos 99 <ℤ w.quantity)
+          → result ≡ Err types.Refusal.Quantity
+    }
+    ensures quantity {
+        result ≡ Err types.Refusal.Quantity
+          → (i : ℕ) × (w : types.Want) × (get_elem? want.now i ≡ Some w)
+            × ((w.quantity <ℤ pos 1) ⊎ (pos 99 <ℤ w.quantity))
+    }
+    ensures empty { want.now ≡ [] → (b : types.Basket) × (result ≡ Ok b) × (b.subtotal ≡ pos 0) }
+{
+    let mut lines = Vec::new();
+    let mut subtotal: i64 = 0;
+    for w in want {
+        let (line, total) = match price_line(catalogue, w) {
+            Ok(x) => x,
+            Err(r) => return Err(r),
+        };
+        // pricing.rs:149 `subtotal += ..`: Rust wraps on overflow (F1); the port refuses.
+        subtotal = match subtotal.checked_add(total) {
+            Some(s) => s,
+            None => return Err(Refusal::SubtotalOverflow(w.product_id.clone())),
+        };
+        lines.push(line);
+    }
+    Ok(Basket { lines, subtotal })
+}

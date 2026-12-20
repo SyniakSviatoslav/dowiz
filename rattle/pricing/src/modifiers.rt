@@ -1,0 +1,213 @@
+//! What a customer may change about a dish, and what it costs: `crates/dowiz-hub/src/modifiers.rs`.
+//!
+//! Ported: `Group::required` (modifiers.rs:39-41) and `price` (modifiers.rs:245-288). NOT ported:
+//! `groups_of` and `split_objects` (modifiers.rs:83-216), the hand-written JSON readers that build a
+//! `Group`; here the groups arrive already read (README, decision D1).
+//!
+//! The delta is summed with `saturating_add` as in the Rust code (modifiers.rs:283), so the contract
+//! states a SATURATING fold, `specs.sat_sum`, not the exact sum (README finding F3).
+
+use std::string::String;
+use std::vec::Vec;
+
+ghost { from Rattle.pricing.specs use deltas, mem_bytes, on_dish, picked_of, sat_sum, selection_ok };
+ghost { from Rattle.money.specs use Member, bytes_eq, map_ℤ };
+
+/// modifiers.rs:17-24. `price_delta` may be negative ("no avocado, minus fifty").
+#[derive(Clone, Drop)]
+pub struct OptionRecord {
+    pub id: String,
+    pub name: String,
+    pub price_delta: i64,
+    pub available: bool,
+}
+
+/// modifiers.rs:27-36. `min >= 1` is "required"; `max == 0` is no ceiling.
+#[derive(Clone, Drop)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    pub min: i64,
+    pub max: i64,
+    pub options: Vec<OptionRecord>,
+}
+
+impl Group {
+    /// modifiers.rs:39-41.
+    #[total]
+    pub fn required(&self) -> bool
+        ensures { result ≡ specs.required self.now.min }
+    {
+        self.min >= 1
+    }
+}
+
+/// modifiers.rs:45-57. The Rust variants have named fields; here they are tuple variants with the
+/// fields in the same order (README, decision D4).
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum ModError {
+    /// `Unknown { option }`: an id that is on no group of this dish.
+    Unknown(String),
+    /// `Missing { group, need }`: a required group with nothing chosen.
+    Missing(String, i64),
+    /// `TooMany { group, max, got }`.
+    TooMany(String, i64, i64),
+    /// `TooFew { group, min, got }`.
+    TooFew(String, i64, i64),
+    /// `Unavailable { option }`: the option's NAME, as the Rust code reports it.
+    Unavailable(String),
+}
+
+/// One chosen option, as `(id, name, delta)` in the Rust tuple (modifiers.rs:236).
+#[derive(Clone, Drop)]
+pub struct Chosen {
+    pub id: String,
+    pub name: String,
+    pub price_delta: i64,
+}
+
+/// modifiers.rs:231-237.
+#[derive(Clone, Drop)]
+pub struct Priced {
+    pub delta: i64,
+    pub chosen: Vec<Chosen>,
+}
+
+/// `chosen_ids.iter().any(|c| c == id)` (modifiers.rs:260).
+#[total]
+pub fn is_chosen(chosen: &[String], id: &str) -> bool
+    ensures { result ≡ mem_bytes id.now chosen.now }
+{
+    for c in chosen {
+        if c.as_str() == id {
+            return true;
+        }
+    }
+    false
+}
+
+/// `g.options.iter().any(|o| &o.id == id)`, one group (modifiers.rs:248).
+#[total]
+pub fn has_option(options: &[OptionRecord], id: &str) -> bool
+    ensures { result ≡ specs.any_of (λ o. bytes_eq o.id id.now) options.now }
+{
+    for o in options {
+        if o.id.as_str() == id {
+            return true;
+        }
+    }
+    false
+}
+
+/// `groups.iter().any(|g| g.options.iter().any(|o| &o.id == id))` (modifiers.rs:248).
+#[total]
+pub fn on_dish_of(groups: &[Group], id: &str) -> bool
+    ensures { result ≡ on_dish (λ g. g.options) (λ o. o.id) id.now groups.now }
+{
+    for g in groups {
+        if has_option(g.options.as_slice(), id) {
+            return true;
+        }
+    }
+    false
+}
+
+/// How many of one group's options were chosen: `picked.len()` (modifiers.rs:257-262).
+#[total]
+pub fn count_picked(options: &[OptionRecord], chosen: &[String]) -> usize
+    ensures { result ≡ length (picked_of (λ o. o.id) chosen.now options.now) }
+{
+    let mut n: usize = 0;
+    for o in options {
+        if is_chosen(chosen, o.id.as_str()) {
+            // At most one per option, so `n` stays at most the slice's length.
+            n += 1;
+        }
+    }
+    n
+}
+
+/// The `for o in picked` loop (modifiers.rs:279-285): the first picked option that is not available
+/// refuses by its name; otherwise each picked delta is added, saturating, and the option recorded.
+#[total]
+pub fn add_picked(options: &[OptionRecord], chosen_ids: &[String], start: i64, out: &mut Vec<Chosen>)
+    -> Result<i64, ModError>
+    ensures added {
+        (d : ℤ) → result ≡ Ok d
+          → (specs.all_of (λ o. o.available) (picked_of (λ o. o.id) chosen_ids.now options.now) ≡ true)
+            × (d ≡ sat_sum start (map_ℤ (λ o. o.price_delta) (picked_of (λ o. o.id) chosen_ids.now options.now)))
+    }
+    ensures refused {
+        specs.all_of (λ o. o.available) (picked_of (λ o. o.id) chosen_ids.now options.now) ≡ true
+          → (d : ℤ) × (result ≡ Ok d)
+    }
+{
+    let mut delta = start;
+    for o in options {
+        if is_chosen(chosen_ids, o.id.as_str()) {
+            if !o.available {
+                return Err(ModError::Unavailable(o.name.clone()));
+            }
+            delta = delta.saturating_add(o.price_delta);
+            out.push(Chosen { id: o.id.clone(), name: o.name.clone(), price_delta: o.price_delta });
+        }
+    }
+    Ok(delta)
+}
+
+/// modifiers.rs:245. Validate a selection against a dish's groups and price it.
+///
+/// Accepted exactly when `specs.selection_ok` holds: every chosen id is on the dish, and each group's
+/// count is allowed and its picked options available. The delta is the saturating fold of the picked
+/// deltas, group by group. Which refusal is given when several rules fail is the code's order
+/// (unknown ids first, then group by group); the contract names it only for `Unknown`.
+#[total]
+pub fn price(groups: &[Group], chosen_ids: &[String]) -> Result<Priced, ModError>
+    ensures ok {
+        (p : types.Priced) → result ≡ Ok p
+          → (selection_ok (λ g. g.options) (λ o. o.id) (λ o. o.available) (λ g. g.min) (λ g. g.max)
+               chosen_ids.now groups.now ≡ true)
+            × (p.delta ≡ sat_sum (pos 0) (deltas (λ g. g.options) (λ o. o.id) (λ o. o.price_delta) chosen_ids.now groups.now))
+    }
+    ensures complete {
+        selection_ok (λ g. g.options) (λ o. o.id) (λ o. o.available) (λ g. g.min) (λ g. g.max)
+          chosen_ids.now groups.now ≡ true
+          → (p : types.Priced) × (result ≡ Ok p)
+    }
+    ensures unknown {
+        (unknown_id : List ℕ) → result ≡ Err (types.ModError.Unknown unknown_id)
+          → Member unknown_id chosen_ids.now
+            × (on_dish (λ g. g.options) (λ o. o.id) unknown_id groups.now ≡ false)
+    }
+{
+    for id in chosen_ids {
+        if !on_dish_of(groups, id.as_str()) {
+            return Err(ModError::Unknown(id.clone()));
+        }
+    }
+
+    let mut delta: i64 = 0;
+    let mut chosen = Vec::new();
+
+    for g in groups {
+        // `picked.len() as i64`: a count of a slice's elements fits an `i64` on x86-64.
+        let n = count_picked(g.options.as_slice(), chosen_ids) as i64;
+        if n == 0 {
+            if g.required() {
+                return Err(ModError::Missing(g.name.clone(), g.min));
+            }
+            continue;
+        }
+        if g.max > 0 && n > g.max {
+            return Err(ModError::TooMany(g.name.clone(), g.max, n));
+        }
+        if n < g.min {
+            return Err(ModError::TooFew(g.name.clone(), g.min, n));
+        }
+        delta = match add_picked(g.options.as_slice(), chosen_ids, delta, &mut chosen) {
+            Ok(d) => d,
+            Err(e) => return Err(e),
+        };
+    }
+    Ok(Priced { delta, chosen })
+}

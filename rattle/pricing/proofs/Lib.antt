@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.money.specs.Laws use sum_ℤ-append
+from Rattle.pricing.specs.Laws use lookup-first-index, sat_sum-append
+from RattleIntegers.Proofs.Integer use integers
+from native.List use elements, lengths
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, drop_next, take_next
+
+-- The default tactic tries every goal not answered below. Not run: no Rattle compiler on this box,
+-- so which goals it leaves is not known (README, "What was checked"). No goal is answered by hand
+-- yet; the first build will list the ones left.
+pub ruleset default_tactic =
+    (auto, integers, sum_ℤ-append, sat_sum-append, lookup-first-index, append-nil, append_assoc,
+     elements, lengths, at_take, take_next, drop_next)

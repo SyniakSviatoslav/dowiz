@@ -1,0 +1,108 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+-- Loop invariants of the pricing crate. Written, unchecked: no Rattle compiler on this box, so the
+-- generated `-given` record names below follow the skill's naming rule and are not confirmed.
+
+from Rattle.pricing.crate.given use
+    add_picked-given, count_picked-given, find-given, has_option-given, is_chosen-given, on_dish_of-given,
+    price-given, price_basket-given
+from Rattle.pricing.specs use
+    LinePriced, all_of, any_of, deltas, group_ok, lookup, mem_bytes, name_or, offset, on_dish, picked_of,
+    sat_sum, selection_ok
+from Rattle.money.specs use PrefixSumsFit, bytes_eq, first_index, map_ℤ, sum_ℤ
+from RattleGenerated.Prelude use
+    Some, drop, false, get_elem?, length, take, true, ℕ, ℤ, pos, ◌*ℤ◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+use Rattle.pricing.types as types
+
+-- Each scan keeps: the answer over the whole slice is the answer over what is left.
+
+abbrev pub is_chosen {𝓁} : is_chosen-given {𝓁, _}
+is_chosen = record {
+  loop-c = λ now. mem_bytes now.id.now now.chosen.now ≡ mem_bytes now.id.now now.c-iterator;
+}
+
+abbrev pub has_option {𝓁} : has_option-given {𝓁, _}
+has_option = record {
+  loop-o = λ now.
+    any_of (λ o. bytes_eq o.id now.id.now) now.options.now ≡ any_of (λ o. bytes_eq o.id now.id.now) now.o-iterator;
+}
+
+abbrev pub on_dish_of {𝓁} : on_dish_of-given {𝓁, _}
+on_dish_of = record {
+  loop-g = λ now.
+    on_dish (λ g. g.options) (λ o. o.id) now.id.now now.groups.now
+      ≡ on_dish (λ g. g.options) (λ o. o.id) now.id.now now.g-iterator;
+}
+
+-- The count so far plus what the rest picks is what the whole slice picks, and it never passes the
+-- slice's length (so `n += 1` cannot overflow a `usize`).
+abbrev pub count_picked {𝓁} : count_picked-given {𝓁, _}
+count_picked = record {
+  loop-o = λ now.
+    (now.n + length (picked_of (λ o. o.id) now.chosen.now now.o-iterator)
+       ≡ length (picked_of (λ o. o.id) now.chosen.now now.options.now))
+    × (now.n + length now.o-iterator ≤ length now.options.now);
+}
+
+-- The delta so far, folded on over what the rest picks, is the fold of the whole from `start`; and
+-- the rest is all available exactly when the whole is (nothing unavailable was met yet).
+abbrev pub add_picked {𝓁} : add_picked-given {𝓁, _}
+add_picked = record {
+  loop-o = λ now.
+    let picked = λ xs. picked_of (λ o. o.id) now.chosen_ids.now xs in
+    (sat_sum now.delta (map_ℤ (λ o. o.price_delta) (picked now.o-iterator))
+       ≡ sat_sum now.start (map_ℤ (λ o. o.price_delta) (picked now.options.now)))
+    × (all_of (λ o. o.available) (picked now.options.now) ≡ all_of (λ o. o.available) (picked now.o-iterator));
+}
+
+-- `find`: no record before `i` has the id, and the first index over the whole is the first over
+-- what is left, shifted by `i`.
+abbrev pub find {𝓁} : find-given {𝓁, _}
+find = record {
+  loop-i = λ now.
+    (now.i ≤ length now.catalogue.now)
+    × (first_index (λ p. bytes_eq p.id now.id.now) now.catalogue.now
+         ≡ offset now.i (first_index (λ p. bytes_eq p.id now.id.now) (drop now.i now.catalogue.now)));
+  loop-i-measure = λ now. length now.catalogue - now.i;
+}
+
+-- `price`, first loop: every id seen so far is on the dish.
+-- `price`, second loop: the groups seen so far passed, the delta so far folded on over the rest's
+-- deltas is the whole fold from 0, and the whole passes exactly when the rest does.
+abbrev pub price {𝓁} : price-given {𝓁, _}
+price = record {
+  loop-id = λ now.
+    all_of (λ c. on_dish (λ g. g.options) (λ o. o.id) c now.groups.now) now.chosen_ids.now
+      ≡ all_of (λ c. on_dish (λ g. g.options) (λ o. o.id) c now.groups.now) now.id-iterator;
+  loop-g = λ now.
+    let ok = λ g. group_ok (λ o. o.available) g.min g.max (picked_of (λ o. o.id) now.chosen_ids.now g.options) in
+    (all_of (λ c. on_dish (λ g. g.options) (λ o. o.id) c now.groups.now) now.chosen_ids.now ≡ true)
+    × (all_of ok now.groups.now ≡ all_of ok now.g-iterator)
+    × (sat_sum now.delta (deltas (λ g. g.options) (λ o. o.id) (λ o. o.price_delta) now.chosen_ids.now now.g-iterator)
+         ≡ sat_sum (pos 0) (deltas (λ g. g.options) (λ o. o.id) (λ o. o.price_delta) now.chosen_ids.now now.groups.now));
+}
+
+-- `price_basket`: the wants done so far are the front of `want`; each has its line at the same
+-- index, priced as the contract says; the subtotal is the sum of those lines' totals, every partial
+-- sum fitting.
+abbrev pub price_basket {𝓁} : price_basket-given {𝓁, _}
+price_basket = record {
+  loop-w = λ now.
+    let k = length now.want.now - length now.w-iterator in
+    let totals = map_ℤ (λ l. l.unit_price *ℤ l.quantity) now.lines in
+    (drop k now.want.now ≡ now.w-iterator)
+    × (length now.lines ≡ k)
+    × ((i : ℕ) (w : types.Want) → i < k → get_elem? now.want.now i ≡ Some w
+         → (l : types.Line) × (get_elem? now.lines i ≡ Some l)
+           × (p : types.Product) × (lookup (λ e. bytes_eq e.id w.product_id) now.catalogue.now ≡ Some p)
+           × LinePriced w.quantity p.readable p.available p.price
+               (selection_ok (λ g. g.options) (λ o. o.id) (λ o. o.available) (λ g. g.min) (λ g. g.max)
+                  w.modifier_ids p.groups)
+               (sat_sum (pos 0) (deltas (λ g. g.options) (λ o. o.id) (λ o. o.price_delta) w.modifier_ids p.groups))
+               p.vat_ppm l.vat_ppm l.unit_price (l.unit_price *ℤ l.quantity)
+           × (l.product_id ≡ w.product_id) × (l.quantity ≡ w.quantity)
+           × (l.modifier_ids ≡ w.modifier_ids) × (l.name ≡ name_or p.name w.product_id))
+    × (now.subtotal ≡ sum_ℤ totals)
+    × PrefixSumsFit (pos 0) totals;
+}

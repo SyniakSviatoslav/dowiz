@@ -1,0 +1,118 @@
+-- Facts about the pricing specs that need no Rattle: AnTT alone would check them. Not checked here
+-- (README, "What was checked").
+--
+-- Worked values come from the Rust code's rules as read (pricing.rs, modifiers.rs, tax.rs), and the
+-- overflow counterexamples are the step-1 inputs (NOTES, computed with Python, not with Rust).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.money.specs use InI64, first_index, i64_greatest, i64_least, saturated_i64
+from Rattle.pricing.specs use floor0, group_ok, lookup, own_rate_value, required, sat_sum, within_max
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none as None, some as Some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Folds the loop invariants need
+
+-- A saturating fold over two parts is the fold of the second from where the first ended.
+pub sat_sum-append : (s : ℤ) (xs ys : List ℤ) → sat_sum s (xs ++ ys) ≡ sat_sum (sat_sum s xs) ys
+sat_sum-append s [] ys = refl
+sat_sum-append s (x ∷ xs) ys = sat_sum-append (saturated_i64 (s +ℤ x)) xs ys
+
+-- The first index a predicate takes holds the element `lookup` answers.
+pub lookup-first-index :
+    {E : Type 0} (hit : E → Bool) (xs : List E) (i : ℕ) (x : E)
+    → first_index hit xs ≡ Some i → get_elem? xs i ≡ Some x → lookup hit xs ≡ Some x
+lookup-first-index hit [] i x found at = absurd (grind found)
+lookup-first-index hit (e ∷ es) zero x found at = grind (found, at)
+lookup-first-index hit (e ∷ es) (suc i) x found at =
+    grind (found, at, lookup-first-index hit es i x)
+
+-- ---- Saturation (modifiers.rs:283, finding F3)
+
+-- A delta of i64::MAX and then +1 stays at i64::MAX: the 1 is lost without a refusal.
+pub sat_sum-clamps : sat_sum (pos 0) (i64_greatest ∷ pos 1 ∷ []) ≡ i64_greatest
+sat_sum-clamps = refl
+
+-- Below zero it clamps at i64::MIN the same way.
+pub sat_sum-clamps-below : sat_sum (pos 0) (i64_least ∷ negsuc 0 ∷ []) ≡ i64_least
+sat_sum-clamps-below = refl
+
+-- ---- The unit price (pricing.rs:148)
+
+pub floor0-negative : floor0 (negsuc 49) ≡ pos 0
+floor0-negative = refl
+
+pub floor0-keeps : floor0 (pos 800) ≡ pos 800
+floor0-keeps = refl
+
+-- A dish at 800 with "extra salmon +200", the defect storefront.rs:558-560 names: unit 1000.
+pub unit-with-option : floor0 (pos 800 +ℤ sat_sum (pos 0) (pos 200 ∷ [])) ≡ pos 1000
+unit-with-option = refl
+
+-- ---- The overflow inputs of step 1 (F1, F2): the port refuses each, the Rust code wraps
+
+-- F2: price i64::MAX with a +1 option. Rust: `i64::MAX + 1` wraps to i64::MIN, `max(0)` gives 0.
+pub unit-overflow-input : InI64 (i64_greatest +ℤ pos 1) → ⊥
+unit-overflow-input fits = absurd (omega fits.1)
+
+-- F1: one line of quantity 2 at i64::MAX. Rust wraps `i64::MAX * 2` to -2.
+pub line-overflow-input : InI64 (i64_greatest *ℤ pos 2) → ⊥
+line-overflow-input fits = absurd (omega fits.1)
+
+-- The largest unit with no wrap at quantity 99: 93 165 374 109 644 200 (computed).
+pub largest-unit-at-99 : InI64 (pos 93165374109644200 *ℤ pos 99)
+largest-unit-at-99 = (omega, omega)
+
+pub next-unit-at-99 : InI64 (pos 93165374109644201 *ℤ pos 99) → ⊥
+next-unit-at-99 fits = absurd (omega fits.1)
+
+-- ---- The record's own rate (pricing.rs:170-180, tax.rs:60-86)
+
+pub rate-absent : own_rate_value None ≡ Some None
+rate-absent = refl
+
+pub rate-twenty-percent : own_rate_value (Some (Some 200000)) ≡ Some (Some 200000)
+rate-twenty-percent = refl
+
+pub rate-hundred-percent : own_rate_value (Some (Some 1000000)) ≡ Some (Some 1000000)
+rate-hundred-percent = refl
+
+pub rate-above : own_rate_value (Some (Some 1000001)) ≡ None
+rate-above = refl
+
+pub rate-not-unsigned : own_rate_value (Some None) ≡ None
+rate-not-unsigned = refl
+
+-- ---- One group's rules (modifiers.rs:264-286)
+
+-- "Choose a size": min 1, max 1. None picked is refused; one picked is allowed.
+pub size-none : group_ok {Bool} (λ b. b) (pos 1) (pos 1) [] ≡ false
+size-none = refl
+
+pub size-one : group_ok {Bool} (λ b. b) (pos 1) (pos 1) (true ∷ []) ≡ true
+size-one = refl
+
+pub size-two : group_ok {Bool} (λ b. b) (pos 1) (pos 1) (true ∷ true ∷ []) ≡ false
+size-two = refl
+
+-- "No onion": min 0, max 0 (no ceiling). Any number is allowed, none too.
+pub any-number : group_ok {Bool} (λ b. b) (pos 0) (pos 0) (true ∷ true ∷ true ∷ []) ≡ true
+any-number = refl
+
+-- min 2, one picked: refused, as modifiers.rs:273-278 says.
+pub two-or-none-one : group_ok {Bool} (λ b. b) (pos 2) (pos 0) (true ∷ []) ≡ false
+two-or-none-one = refl
+
+-- min 2, NONE picked: also refused, because `required` is `min >= 1` (modifiers.rs:39-41). The
+-- comment at modifiers.rs:273-275 calls "pick two sauces or none" a real rule; the code cannot
+-- express it (finding F5).
+pub two-or-none-none : group_ok {Bool} (λ b. b) (pos 2) (pos 0) [] ≡ false
+two-or-none-none = refl
+
+-- A sold-out extra that was picked refuses the group.
+pub sold-out : group_ok {Bool} (λ b. b) (pos 0) (pos 3) (true ∷ false ∷ []) ≡ false
+sold-out = refl
