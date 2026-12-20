@@ -41,8 +41,8 @@ which checks session revocation and expiry while building it, so a handler holdi
 ## If you change this
 
 - **Hits:** every protected route. `Claims` is a wire shape inside tokens already issued: a renamed field
-  invalidates live sessions. The browser keeps the token and decides when a session is over
-  (`workers/api/public/lib/session-logic.js`); the socket sends it as a subprotocol
+  invalidates live sessions. The browser reads `exp`, `role` and `active_location_id` out of the token to renew it
+  before it ends (`workers/api/public/lib/session-logic.js:25-43`); the socket sends it as a subprotocol
   (`workers/api/public/lib/live.js`).
 - **Does not hit:** public storefront routes that take a slug and no token.
 
