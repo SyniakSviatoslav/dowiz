@@ -1,0 +1,580 @@
+//! dowiz money, ported to Rattle as a proved REFERENCE beside the Rust code.
+//!
+//! The Rust original is `crates/dowiz-core/src/money.rs`; production stays Rust. Each function
+//! keeps the Rust behaviour, refusals included, and says it in its contract. Where the Rust code
+//! has a hole (an unchecked sum, a rounding that is not half-up), the contract states the hole as
+//! it is, and `README.md` lists it as a finding. Nothing is mended here.
+//!
+//! One departure, everywhere: a refusal is a `MoneyError` variant, one per Rust message, where the
+//! Rust code returns a `String`.
+
+#![targets("x86_64-linux")]
+
+pub mod tax;
+
+ghost { from Rattle.money.specs use InI64, CheckedI64 };
+
+/// Every refusal of the crate. One variant per distinct Rust message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MoneyError {
+    /// "cross-currency add rejected" / "cross-currency sub rejected".
+    CrossCurrency,
+    /// "money add overflow".
+    AddOverflow,
+    /// "money neg overflow (i64::MIN has no additive inverse)".
+    NegOverflow,
+    /// "money sub overflow".
+    SubOverflow,
+    /// "reversed_leg requires an Earn leg".
+    NotAnEarn,
+    /// "ledger: duplicate entry id".
+    DuplicateId,
+    /// "reversal must name the earn leg it compensates".
+    ReversalUnnamed,
+    /// "reversal targets unknown earn leg" / "reverse_transfer: unknown earn leg".
+    UnknownEarn,
+    /// "reversal amount != -earn (conservation violated)".
+    ReversalAmount,
+    /// "earn leg already reversed (idempotent once)".
+    AlreadyReversed,
+    /// "line unit price overflow (modifier sum)".
+    LineUnitOverflow,
+    /// "line total overflow (unit_price * quantity)".
+    LineTotalOverflow,
+    /// "Total cannot be negative".
+    Negative,
+    /// "rate must be > 0".
+    RateNotPositive,
+    /// "EUR conversion overflow".
+    EurOverflow,
+    /// `tax_of`: "overflow in Prod" / "overflow in Sum" / "overflow: result exceeds i64".
+    TaxOverflow,
+    /// `tax_of`: "invalid (non-positive) tax denominator".
+    TaxDenominator,
+}
+
+/// money.rs:34. Money is integer minor units in one currency.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Currency {
+    All,
+    Eur,
+    Usd,
+}
+
+impl Currency {
+    /// money.rs:48.
+    #[total]
+    pub fn code(self) -> &'static str
+        ensures all { self ≡ types.Currency.All → result.now ≡ specs.code_all }
+        ensures eur { self ≡ types.Currency.Eur → result.now ≡ specs.code_eur }
+        ensures usd { self ≡ types.Currency.Usd → result.now ≡ specs.code_usd }
+    {
+        match self {
+            Currency::All => "ALL",
+            Currency::Eur => "EUR",
+            Currency::Usd => "USD",
+        }
+    }
+
+    /// money.rs:55. Exactly the three codes, byte for byte; anything else is `None`.
+    #[total]
+    pub fn from_code(s: &str) -> Option<Currency>
+        ensures all { s.now ≡ specs.code_all → result ≡ Some types.Currency.All }
+        ensures eur { s.now ≡ specs.code_eur → result ≡ Some types.Currency.Eur }
+        ensures usd { s.now ≡ specs.code_usd → result ≡ Some types.Currency.Usd }
+        ensures other {
+            s.now ≢ specs.code_all → s.now ≢ specs.code_eur → s.now ≢ specs.code_usd → result ≡ None
+        }
+    {
+        if s == "ALL" {
+            Some(Currency::All)
+        } else if s == "EUR" {
+            Some(Currency::Eur)
+        } else if s == "USD" {
+            Some(Currency::Usd)
+        } else {
+            None
+        }
+    }
+
+    /// money.rs:67. Decimal places of the minor unit.
+    #[total]
+    pub fn minor_units(self) -> u32
+        ensures all { self ≡ types.Currency.All → result ≡ 0 }
+        ensures eur { self ≡ types.Currency.Eur → result ≡ 2 }
+        ensures usd { self ≡ types.Currency.Usd → result ≡ 2 }
+    {
+        match self {
+            Currency::All => 0,
+            Currency::Eur => 2,
+            Currency::Usd => 2,
+        }
+    }
+}
+
+/// money.rs:79.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Money {
+    pub minor: i64,
+    pub currency: Currency,
+}
+
+impl Money {
+    /// money.rs:85.
+    #[total]
+    pub fn new(minor: i64, currency: Currency) -> Money
+        ensures { result.minor ≡ minor × result.currency ≡ currency }
+    {
+        Money { minor, currency }
+    }
+
+    /// money.rs:91. Same currency and a sum that fits: the exact sum. Otherwise the refusal.
+    #[total]
+    pub fn checked_add(self, other: Money) -> Result<Money, MoneyError>
+        ensures cross { self.currency ≢ other.currency → result ≡ Err types.MoneyError.CrossCurrency }
+        ensures sum {
+            self.currency ≡ other.currency → elim result [
+              | Ok m ↦ InI64 (self.minor +ℤ other.minor) × (m.minor ≡ self.minor +ℤ other.minor)
+                  × (m.currency ≡ self.currency)
+              | Err e ↦ (InI64 (self.minor +ℤ other.minor) → ⊥) × (e ≡ types.MoneyError.AddOverflow)
+            ]
+        }
+    {
+        if self.currency != other.currency {
+            return Err(MoneyError::CrossCurrency);
+        }
+        match self.minor.checked_add(other.minor) {
+            Some(minor) => Ok(Money { minor, currency: self.currency }),
+            None => Err(MoneyError::AddOverflow),
+        }
+    }
+
+    /// money.rs:112. The additive inverse; `i64::MIN` has none and is refused.
+    #[total]
+    pub fn checked_neg(self) -> Result<Money, MoneyError>
+        ensures {
+            elim result [
+              | Ok m ↦ InI64 (pos 0 -ℤ self.minor) × (m.minor ≡ pos 0 -ℤ self.minor)
+                  × (m.currency ≡ self.currency)
+              | Err e ↦ (InI64 (pos 0 -ℤ self.minor) → ⊥) × (e ≡ types.MoneyError.NegOverflow)
+            ]
+        }
+    {
+        match self.minor.checked_neg() {
+            Some(minor) => Ok(Money { minor, currency: self.currency }),
+            None => Err(MoneyError::NegOverflow),
+        }
+    }
+
+    /// money.rs:125.
+    #[total]
+    pub fn checked_sub(self, other: Money) -> Result<Money, MoneyError>
+        ensures cross { self.currency ≢ other.currency → result ≡ Err types.MoneyError.CrossCurrency }
+        ensures difference {
+            self.currency ≡ other.currency → elim result [
+              | Ok m ↦ InI64 (self.minor -ℤ other.minor) × (m.minor ≡ self.minor -ℤ other.minor)
+                  × (m.currency ≡ self.currency)
+              | Err e ↦ (InI64 (self.minor -ℤ other.minor) → ⊥) × (e ≡ types.MoneyError.SubOverflow)
+            ]
+        }
+    {
+        if self.currency != other.currency {
+            return Err(MoneyError::CrossCurrency);
+        }
+        match self.minor.checked_sub(other.minor) {
+            Some(minor) => Ok(Money { minor, currency: self.currency }),
+            None => Err(MoneyError::SubOverflow),
+        }
+    }
+}
+
+// ── The double-entry ledger (money.rs:144-283) ────────────────────────────────────────────────
+
+/// money.rs:158.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Earn,
+    Reversal,
+}
+
+/// money.rs:170.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LedgerEntry {
+    pub id: u64,
+    pub kind: EntryKind,
+    pub amount: Money,
+    pub reverses: Option<u64>,
+}
+
+/// money.rs:184. The exact compensation of an earn leg.
+#[total]
+pub fn reversed_leg(earn: &LedgerEntry, reversal_id: u64) -> Result<LedgerEntry, MoneyError>
+    ensures not_earn { earn.now.kind ≡ types.EntryKind.Reversal → result ≡ Err types.MoneyError.NotAnEarn }
+    ensures earn {
+        earn.now.kind ≡ types.EntryKind.Earn → elim result [
+          | Ok r ↦ (r.id ≡ reversal_id) × (r.kind ≡ types.EntryKind.Reversal)
+              × (r.reverses ≡ Some earn.now.id) × (r.amount.currency ≡ earn.now.amount.currency)
+              × (r.amount.minor ≡ pos 0 -ℤ earn.now.amount.minor)
+              × (earn.now.amount.minor +ℤ r.amount.minor ≡ pos 0)
+          | Err e ↦ (InI64 (pos 0 -ℤ earn.now.amount.minor) → ⊥) × (e ≡ types.MoneyError.NegOverflow)
+        ]
+    }
+{
+    if earn.kind != EntryKind::Earn {
+        return Err(MoneyError::NotAnEarn);
+    }
+    let neg = match earn.amount.checked_neg() {
+        Ok(m) => m,
+        Err(e) => return Err(e),
+    };
+    Ok(LedgerEntry { id: reversal_id, kind: EntryKind::Reversal, amount: neg, reverses: Some(earn.id) })
+}
+
+/// Whether some entry of `ledger` has this id (`ledger.iter().any(|e| e.id == id)`).
+#[total]
+fn holds_id(ledger: &[LedgerEntry], id: u64) -> bool
+    ensures { result ≡ specs.holds_id (λ e. e.id) id ledger.now }
+{
+    for e in ledger {
+        if e.id == id {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether some entry of `ledger` names `target` as what it reverses, whatever its kind.
+#[total]
+fn is_reversed(ledger: &[LedgerEntry], target: u64) -> bool
+    ensures { result ≡ specs.reversed_in (λ e. e.reverses) target ledger.now }
+{
+    for e in ledger {
+        if e.reverses == Some(target) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The first earn leg with this id (`ledger.iter().find(..)`), copied out.
+#[total]
+fn find_earn(ledger: &[LedgerEntry], target: u64) -> Option<LedgerEntry>
+    ensures {
+        result ≡ specs.find_earn
+          (λ e. elim e.kind [ types.EntryKind.Earn ↦ true | types.EntryKind.Reversal ↦ false ])
+          (λ e. e.id) target ledger.now
+    }
+{
+    for e in ledger {
+        if e.id == target && e.kind == EntryKind::Earn {
+            return Some(*e);
+        }
+    }
+    None
+}
+
+/// money.rs:205. Append under the reversal law. An `Earn` is accepted whatever its `reverses`
+/// says, as in the Rust code (README finding: such an entry hides the earn that it names).
+pub fn ledger_append(mut ledger: Vec<LedgerEntry>, entry: LedgerEntry) -> Result<Vec<LedgerEntry>, MoneyError>
+    ensures duplicate {
+        specs.holds_id (λ e. e.id) entry.id ledger ≡ true → result ≡ Err types.MoneyError.DuplicateId
+    }
+    ensures earn {
+        specs.holds_id (λ e. e.id) entry.id ledger ≡ false → entry.kind ≡ types.EntryKind.Earn
+          → result ≡ Ok (ledger ++ [ entry ])
+    }
+    ensures unnamed {
+        specs.holds_id (λ e. e.id) entry.id ledger ≡ false → entry.kind ≡ types.EntryKind.Reversal
+          → entry.reverses ≡ None → result ≡ Err types.MoneyError.ReversalUnnamed
+    }
+    ensures accepted {
+        (r : List types.LedgerEntry) → result ≡ Ok r → (r ≡ ledger ++ [ entry ])
+          × (specs.holds_id (λ e. e.id) entry.id ledger ≡ false)
+          × ((entry.kind ≡ types.EntryKind.Earn)
+             ⊎ ((t : ℕ) × (entry.reverses ≡ Some t) × (earn : types.LedgerEntry)
+                × (specs.find_earn
+                     (λ e. elim e.kind [ types.EntryKind.Earn ↦ true | types.EntryKind.Reversal ↦ false ])
+                     (λ e. e.id) t ledger ≡ Some earn)
+                × (entry.amount.minor ≡ pos 0 -ℤ earn.amount.minor)
+                × (entry.amount.currency ≡ earn.amount.currency)
+                × (specs.reversed_in (λ e. e.reverses) t ledger ≡ false)))
+    }
+{
+    if holds_id(&ledger, entry.id) {
+        return Err(MoneyError::DuplicateId);
+    }
+    match entry.kind {
+        EntryKind::Earn => {
+            ledger.push(entry);
+        }
+        EntryKind::Reversal => {
+            let target = match entry.reverses {
+                Some(t) => t,
+                None => return Err(MoneyError::ReversalUnnamed),
+            };
+            let earn = match find_earn(&ledger, target) {
+                Some(e) => e,
+                None => return Err(MoneyError::UnknownEarn),
+            };
+            let expected = match earn.amount.checked_neg() {
+                Ok(m) => m,
+                Err(e) => return Err(e),
+            };
+            if entry.amount != expected {
+                return Err(MoneyError::ReversalAmount);
+            }
+            if is_reversed(&ledger, target) {
+                return Err(MoneyError::AlreadyReversed);
+            }
+            ledger.push(entry);
+        }
+    }
+    Ok(ledger)
+}
+
+/// money.rs:250. The live balance: earn legs that no entry names, summed in order.
+///
+/// The Rust `.sum()` is unchecked, so it is defined only while every partial sum fits; that is this
+/// function's `requires`, and a README finding against the Rust code (two earns of `i64::MAX`). The
+/// sum also adds the minor units of every currency together, as the Rust code does (README finding).
+#[total]
+pub fn ledger_sum(ledger: &[LedgerEntry]) -> i64
+    requires {
+        specs.PrefixSumsFit (pos 0) (specs.live_amounts
+          (λ e. elim e.kind [ types.EntryKind.Earn ↦ true | types.EntryKind.Reversal ↦ false ])
+          (λ e. e.id) (λ e. e.reverses) (λ e. e.amount.minor) ledger.now ledger.now)
+    }
+    ensures {
+        result ≡ specs.sum_ℤ (specs.live_amounts
+          (λ e. elim e.kind [ types.EntryKind.Earn ↦ true | types.EntryKind.Reversal ↦ false ])
+          (λ e. e.id) (λ e. e.reverses) (λ e. e.amount.minor) ledger.now ledger.now)
+    }
+{
+    let mut total: i64 = 0;
+    for e in ledger {
+        if e.kind == EntryKind::Earn && !is_reversed(ledger, e.id) {
+            total = total + e.amount.minor;
+        }
+    }
+    total
+}
+
+/// money.rs:272. Build the exact reversal of a named earn leg and append it.
+pub fn reverse_transfer(ledger: Vec<LedgerEntry>, earn_id: u64, reversal_id: u64)
+    -> Result<Vec<LedgerEntry>, MoneyError>
+    ensures unknown {
+        specs.find_earn
+          (λ e. elim e.kind [ types.EntryKind.Earn ↦ true | types.EntryKind.Reversal ↦ false ])
+          (λ e. e.id) earn_id ledger ≡ None → result ≡ Err types.MoneyError.UnknownEarn
+    }
+    ensures accepted {
+        (r : List types.LedgerEntry) → result ≡ Ok r → (rev : types.LedgerEntry) × (r ≡ ledger ++ [ rev ])
+          × (rev.reverses ≡ Some earn_id) × (rev.kind ≡ types.EntryKind.Reversal) × (rev.id ≡ reversal_id)
+    }
+{
+    let earn = match find_earn(&ledger, earn_id) {
+        Some(e) => e,
+        None => return Err(MoneyError::UnknownEarn),
+    };
+    let rev = match reversed_leg(&earn, reversal_id) {
+        Ok(r) => r,
+        Err(e) => return Err(e),
+    };
+    ledger_append(ledger, rev)
+}
+
+// ── Line totals, guards, conversion (money.rs:296-338) ────────────────────────────────────────
+
+/// money.rs:296. (product + Σ modifiers) × quantity, every step checked. Neither the sign of the
+/// quantity nor that of a price is checked, as in the Rust code.
+#[total]
+pub fn compute_line_total(product_price: i64, modifier_prices: &[i64], quantity: i64) -> Result<i64, MoneyError>
+    ensures unit_refused {
+        (e : types.MoneyError) → result ≡ Err e → e ≡ types.MoneyError.LineUnitOverflow
+          → specs.UnitFits product_price modifier_prices.now → ⊥
+    }
+    ensures total_refused {
+        (e : types.MoneyError) → result ≡ Err e → e ≡ types.MoneyError.LineTotalOverflow
+          → specs.UnitFits product_price modifier_prices.now
+            × (InI64 (specs.line_total product_price modifier_prices.now quantity) → ⊥)
+    }
+    ensures value {
+        (v : ℤ) → result ≡ Ok v → specs.UnitFits product_price modifier_prices.now
+          × InI64 (specs.line_total product_price modifier_prices.now quantity)
+          × (v ≡ specs.line_total product_price modifier_prices.now quantity)
+    }
+    ensures complete {
+        specs.UnitFits product_price modifier_prices.now
+          → InI64 (specs.line_total product_price modifier_prices.now quantity)
+          → result ≡ Ok (specs.line_total product_price modifier_prices.now quantity)
+    }
+{
+    let mut unit = product_price;
+    for &m in modifier_prices {
+        unit = match unit.checked_add(m) {
+            Some(u) => u,
+            None => return Err(MoneyError::LineUnitOverflow),
+        };
+    }
+    match unit.checked_mul(quantity) {
+        Some(t) => Ok(t),
+        None => Err(MoneyError::LineTotalOverflow),
+    }
+}
+
+/// money.rs:312.
+#[total]
+pub fn assert_non_negative(total: i64) -> Result<(), MoneyError>
+    ensures { elim result [ Ok _ ↦ pos 0 ≤ℤ total | Err e ↦ (total <ℤ pos 0) × (e ≡ types.MoneyError.Negative) ] }
+{
+    if total < 0 {
+        return Err(MoneyError::Negative);
+    }
+    Ok(())
+}
+
+/// money.rs:328. EUR cents of `amount_all` lek at `rate_ppm` (EUR per lek, ppm).
+///
+/// The value is `specs.eur_cents_exact`, the Rust rounding exactly: half-up for amounts ≥ 0, and
+/// not half-up below 0 (README finding). The Rust code adds `b / 2` unchecked; the port checks it
+/// and refuses, where the Rust code panics under overflow checks (README finding, measured input).
+#[total]
+pub fn convert_all_to_eur_cents(amount_all: i64, rate_ppm: i64) -> Result<i64, MoneyError>
+    ensures rate { rate_ppm ≤ℤ pos 0 → result ≡ Err types.MoneyError.RateNotPositive }
+    ensures value {
+        (v : ℤ) → result ≡ Ok v → (pos 0 <ℤ rate_ppm) × (v ≡ specs.eur_cents_exact amount_all rate_ppm)
+    }
+    ensures refused {
+        pos 0 <ℤ rate_ppm → result ≡ Err types.MoneyError.EurOverflow
+          → specs.InI128 (amount_all *ℤ rate_ppm *ℤ pos 100)
+          → specs.InI128 (amount_all *ℤ rate_ppm *ℤ pos 100 +ℤ pos 500000)
+          → InI64 (specs.eur_cents_exact amount_all rate_ppm) → ⊥
+    }
+    ensures complete {
+        pos 0 <ℤ rate_ppm → specs.InI128 (amount_all *ℤ rate_ppm *ℤ pos 100)
+          → specs.InI128 (amount_all *ℤ rate_ppm *ℤ pos 100 +ℤ pos 500000)
+          → InI64 (specs.eur_cents_exact amount_all rate_ppm)
+          → result ≡ Ok (specs.eur_cents_exact amount_all rate_ppm)
+    }
+{
+    if rate_ppm <= 0 {
+        return Err(MoneyError::RateNotPositive);
+    }
+    let b: i128 = 1_000_000;
+    let prod = match (amount_all as i128).checked_mul(rate_ppm as i128) {
+        Some(p) => p,
+        None => return Err(MoneyError::EurOverflow),
+    };
+    let prod = match prod.checked_mul(100) {
+        Some(p) => p,
+        None => return Err(MoneyError::EurOverflow),
+    };
+    let shifted = match prod.checked_add(b / 2) {
+        Some(s) => s,
+        None => return Err(MoneyError::EurOverflow),
+    };
+    let q = shifted / b;
+    match i64::try_from(q) {
+        Ok(v) => Ok(v),
+        Err(_) => Err(MoneyError::EurOverflow),
+    }
+}
+
+// ── Order-total mirror (money.rs:348-427) ─────────────────────────────────────────────────────
+
+/// money.rs:349.
+#[derive(Clone, Copy)]
+pub struct FeeConfig {
+    pub is_pickup: bool,
+    pub free_delivery_threshold: Option<i64>,
+    pub delivery_fee_flat: Option<i64>,
+    pub has_distance_tiers: bool,
+}
+
+/// money.rs:358.
+#[derive(Clone, Copy)]
+pub struct OrderTotalConfig {
+    pub fee: FeeConfig,
+    pub tax_rate: tax::RatePpm,
+    pub price_includes_tax: bool,
+    pub min_order_value: Option<i64>,
+}
+
+/// money.rs:366.
+#[derive(Clone, Copy)]
+pub struct OrderTotalEstimate {
+    pub fee_known: bool,
+    pub delivery_fee: Option<i64>,
+    pub tax_total: Option<i64>,
+    pub total: Option<i64>,
+    pub min_not_met: bool,
+}
+
+/// money.rs:381. Pickup is free; a reached threshold is free; distance tiers are unknown here;
+/// else the flat fee, or unknown.
+#[total]
+pub fn compute_delivery_fee(subtotal: i64, cfg: &FeeConfig) -> Option<i64>
+    ensures {
+        result ≡ specs.delivery_fee cfg.now.is_pickup cfg.now.free_delivery_threshold cfg.now.delivery_fee_flat
+          cfg.now.has_distance_tiers subtotal
+    }
+{
+    if cfg.is_pickup {
+        return Some(0);
+    }
+    if let Some(thr) = cfg.free_delivery_threshold {
+        if subtotal >= thr {
+            return Some(0);
+        }
+    }
+    if cfg.has_distance_tiers {
+        return None;
+    }
+    cfg.delivery_fee_flat
+}
+
+/// money.rs:401. Tax is on the subtotal alone; the total is known only when the fee and the tax
+/// are, and their checked sum fits.
+#[total]
+pub fn estimate_order_total(subtotal: i64, cfg: &OrderTotalConfig) -> OrderTotalEstimate
+    ensures fee {
+        result.delivery_fee ≡ specs.delivery_fee cfg.now.fee.is_pickup cfg.now.fee.free_delivery_threshold
+          cfg.now.fee.delivery_fee_flat cfg.now.fee.has_distance_tiers subtotal
+    }
+    ensures known { (result.fee_known ≡ true) ↔ ((f : ℤ) × (result.delivery_fee ≡ Some f)) }
+    ensures tax { specs.TaxOf result.tax_total subtotal cfg.now.tax_rate.0 cfg.now.price_includes_tax }
+    ensures total {
+        elim result.delivery_fee [
+          | None ↦ result.total ≡ None
+          | Some f ↦ elim result.tax_total [
+              | None ↦ result.total ≡ None
+              | Some t ↦ specs.CheckedSum2 result.total subtotal f t
+            ]
+        ]
+    }
+    ensures minimum {
+        elim cfg.now.min_order_value [
+          | None ↦ result.min_not_met ≡ false
+          | Some m ↦ (result.min_not_met ≡ true) ↔ (subtotal <ℤ m)
+        ]
+    }
+{
+    let delivery_fee = compute_delivery_fee(subtotal, &cfg.fee);
+    let tax_total = match tax::tax_of(subtotal, cfg.tax_rate, cfg.price_includes_tax) {
+        Ok(t) => Some(t),
+        Err(_) => None,
+    };
+    let min_not_met = match cfg.min_order_value {
+        Some(min) => subtotal < min,
+        None => false,
+    };
+    let fee_known = delivery_fee.is_some();
+    let total = match (delivery_fee, tax_total) {
+        (Some(fee), Some(tax)) => match subtotal.checked_add(fee) {
+            Some(s) => s.checked_add(tax),
+            None => None,
+        },
+        _ => None,
+    };
+    OrderTotalEstimate { fee_known, delivery_fee, tax_total, total, min_not_met }
+}

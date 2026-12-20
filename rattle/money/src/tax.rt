@@ -1,0 +1,71 @@
+//! The tax law that `estimate_order_total` calls. Outside money.rs: `tax_of` is tax.rs:92, and the
+//! two organs it calls are eqc_gen.rs:30 and eqc_gen.rs:50. Ported only so far as money.rs needs.
+
+ghost { from Rattle.money.specs use InI64, CheckedI64 };
+
+use super::MoneyError;
+
+/// tax.rs:47. A tax rate in parts per million, never above 100 % once parsed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RatePpm(pub u32);
+
+/// eqc_gen.rs:30. The tax on a net amount: (base · rate + 10⁶/2) / 10⁶ in `i128`, rounding toward
+/// zero after the shift. The product of an `i64` and a `u32` and the shift fit in an `i128`, so only
+/// the narrowing can refuse.
+#[total]
+pub fn apply_tax_exclusive_int(sub: i64, rate_micro: u32) -> Result<i64, MoneyError>
+    ensures {
+        elim result [
+          | Ok v ↦ InI64 (specs.tax_exclusive sub rate_micro) × (v ≡ specs.tax_exclusive sub rate_micro)
+          | Err e ↦ (InI64 (specs.tax_exclusive sub rate_micro) → ⊥) × (e ≡ types.MoneyError.TaxOverflow)
+        ]
+    }
+{
+    let b: i128 = 1_000_000;
+    let shifted = (sub as i128) * (rate_micro as i128) + b / 2;
+    match i64::try_from(shifted / b) {
+        Ok(v) => Ok(v),
+        Err(_) => Err(MoneyError::TaxOverflow),
+    }
+}
+
+/// eqc_gen.rs:50. The tax inside a gross amount: base − round(base · 10⁶ / (10⁶ + rate)), the net
+/// rounded. A zero base is tax-free before any arithmetic. The Rust organ takes an `i64` rate and
+/// refuses a denominator ≤ 0; `tax_of` passes a `u32`, so that refusal cannot happen there, and the
+/// port takes the `u32`.
+#[total]
+pub fn apply_tax_inclusive_int(sub: i64, rate_micro: u32) -> Result<i64, MoneyError>
+    ensures {
+        elim result [
+          | Ok v ↦ InI64 (specs.tax_inclusive sub rate_micro) × (v ≡ specs.tax_inclusive sub rate_micro)
+          | Err e ↦ (InI64 (specs.tax_inclusive sub rate_micro) → ⊥) × (e ≡ types.MoneyError.TaxOverflow)
+        ]
+    }
+{
+    if sub == 0 {
+        return Ok(0);
+    }
+    let b: i128 = 1_000_000 + (rate_micro as i128);
+    let net = ((sub as i128) * 1_000_000 + b / 2) / b;
+    match i64::try_from((sub as i128) - net) {
+        Ok(v) => Ok(v),
+        Err(_) => Err(MoneyError::TaxOverflow),
+    }
+}
+
+/// tax.rs:92. `inclusive` chooses which quantity is rounded: the net (gross given) or the tax.
+#[total]
+pub fn tax_of(base: i64, rate: RatePpm, inclusive: bool) -> Result<i64, MoneyError>
+    ensures {
+        elim result [
+          | Ok v ↦ InI64 (specs.tax_value base rate.0 inclusive) × (v ≡ specs.tax_value base rate.0 inclusive)
+          | Err e ↦ (InI64 (specs.tax_value base rate.0 inclusive) → ⊥) × (e ≡ types.MoneyError.TaxOverflow)
+        ]
+    }
+{
+    if inclusive {
+        apply_tax_inclusive_int(base, rate.0)
+    } else {
+        apply_tax_exclusive_int(base, rate.0)
+    }
+}

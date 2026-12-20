@@ -1,0 +1,175 @@
+-- What the contracts of the money crate say: the arithmetic of dowiz's money, in mathematical integers.
+--
+-- Plain AnTT over `std`, `native` and `RattleIntegers` only, so that AnTT alone can check it
+-- (`antt-project.json` beside this folder). The crate's own types never appear here: a clause passes
+-- their fields in, as the ledger's functions below take an entry's id, kind, link and amount.
+
+pub mod Laws
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleIntegers.Integer use
+    floor_div, ltb_ℤ, neg_ℤ, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none as None, some as Some
+from std.Path use ◌≡◌
+
+-- ---- The ranges of the machine integers
+
+abbrev pub i64_least : ℤ
+i64_least = negsuc (2 ^ 63 - 1)
+
+abbrev pub i64_greatest : ℤ
+i64_greatest = pos (2 ^ 63 - 1)
+
+abbrev pub InI64 : ℤ → Type 0
+InI64 n = i64_least ≤ℤ n × n ≤ℤ i64_greatest
+
+abbrev pub i128_least : ℤ
+i128_least = negsuc (2 ^ 127 - 1)
+
+abbrev pub i128_greatest : ℤ
+i128_greatest = pos (2 ^ 127 - 1)
+
+abbrev pub InI128 : ℤ → Type 0
+InI128 n = i128_least ≤ℤ n × n ≤ℤ i128_greatest
+
+-- A checked operation's answer: the exact value when it fits, a refusal when it does not.
+abbrev pub CheckedI64 : Option ℤ → ℤ → Type 0
+CheckedI64 result exact = elim result [ Some it ↦ InI64 exact × (it ≡ exact) | None ↦ InI64 exact → ⊥ ]
+
+-- ---- Rounding
+
+-- The scale of every rate in the crate: parts per million.
+abbrev pub ppm : ℕ
+ppm = 1000000
+
+-- The rounding the Rust code applies: add half the divisor, then divide in `i128`, whose `/` rounds
+-- toward zero. This is half-up only for a non-negative dividend (`Laws.rust_rounding-nonneg`); for a
+-- negative one it rounds toward zero after the shift (`Laws.rust_rounding-negative-example`).
+abbrev pub rust_rounding : ℤ → ℕ → ℤ
+rust_rounding x b = (x +ℤ pos (b / 2)) /ℤ pos b
+
+-- Half-up as arithmetic defines it, for every sign: the floor of x / b + 1/2, for an even b.
+abbrev pub half_up : ℤ → ℕ → ℤ
+half_up x b = floor_div (x +ℤ pos (b / 2)) b
+
+-- ---- The conversions and the tax law, value by value
+
+-- `money::convert_all_to_eur_cents`: EUR cents of `amount` lek at `rate` EUR-per-lek ppm.
+abbrev pub eur_cents_exact : ℤ → ℤ → ℤ
+eur_cents_exact amount rate = rust_rounding (amount *ℤ rate *ℤ pos 100) ppm
+
+-- `eqc_gen::apply_tax_exclusive_int`: the tax on a net amount, the tax rounded.
+abbrev pub tax_exclusive : ℤ → ℕ → ℤ
+tax_exclusive base rate = rust_rounding (base *ℤ pos rate) ppm
+
+-- `eqc_gen::apply_tax_inclusive_int`: the tax inside a gross amount, the net rounded.
+abbrev pub net_of_gross : ℤ → ℕ → ℤ
+net_of_gross base rate = rust_rounding (base *ℤ pos ppm) (ppm + rate)
+
+abbrev pub tax_inclusive : ℤ → ℕ → ℤ
+tax_inclusive base rate = base -ℤ net_of_gross base rate
+
+-- `fx::convert`: order-currency minor units of `amount` payment-currency minor units at `rate` ppm.
+abbrev pub fx_exact : ℤ → ℤ → ℤ
+fx_exact amount rate = rust_rounding (amount *ℤ rate) ppm
+
+-- `tax::tax_of` (tax.rs:92): the organ's value when it fits an `i64`, a refusal when it does not.
+-- Its `i128` steps cannot overflow on `i64` and `u32` inputs, so fitting the result is the only
+-- condition; a zero base is tax-free on the inclusive side before any arithmetic (eqc_gen.rs:56).
+abbrev pub tax_value : ℤ → ℕ → Bool → ℤ
+tax_value base rate inclusive = cond inclusive (tax_inclusive base rate) (tax_exclusive base rate)
+
+abbrev pub TaxOf : Option ℤ → ℤ → ℕ → Bool → Type 0
+TaxOf result base rate inclusive = CheckedI64 result (tax_value base rate inclusive)
+
+-- `a.checked_add(b).and_then(|s| s.checked_add(c))`.
+abbrev pub CheckedSum2 : Option ℤ → ℤ → ℤ → ℤ → Type 0
+CheckedSum2 result a b c = elim result [
+  | Some it ↦ InI64 (a +ℤ b) × InI64 (a +ℤ b +ℤ c) × (it ≡ a +ℤ b +ℤ c)
+  | None ↦ (InI64 (a +ℤ b) × InI64 (a +ℤ b +ℤ c)) → ⊥
+]
+
+-- ---- Sums
+
+abbrev pub sum_ℤ : List ℤ → ℤ
+sum_ℤ [] = pos 0
+sum_ℤ (x ∷ xs) = x +ℤ sum_ℤ xs
+
+-- Every partial sum, taken left to right from `start`, fits in an `i64`: what an unchecked `.sum()`
+-- over `i64` needs so that it never overflows on the way.
+abbrev pub PrefixSumsFit : ℤ → List ℤ → Type 0
+PrefixSumsFit start [] = InI64 start
+PrefixSumsFit start (x ∷ xs) = InI64 start × PrefixSumsFit (start +ℤ x) xs
+
+-- `money::compute_line_total`: the unit price with every modifier, times the quantity.
+abbrev pub line_unit : ℤ → List ℤ → ℤ
+line_unit product modifiers = product +ℤ sum_ℤ modifiers
+
+abbrev pub line_total : ℤ → List ℤ → ℤ → ℤ
+line_total product modifiers quantity = line_unit product modifiers *ℤ quantity
+
+-- The partial unit prices fit, so the loop over the modifiers does not refuse.
+abbrev pub UnitFits : ℤ → List ℤ → Type 0
+UnitFits = PrefixSumsFit
+
+-- ---- The delivery fee ladder (`money::compute_delivery_fee`)
+
+abbrev pub at_or_above : ℤ → Option ℤ → Bool
+at_or_above subtotal None = false
+at_or_above subtotal (Some threshold) = not (ltb_ℤ subtotal threshold)
+
+abbrev pub delivery_fee :
+    (is_pickup : Bool) (threshold : Option ℤ) (flat : Option ℤ) (has_tiers : Bool) (subtotal : ℤ) → Option ℤ
+delivery_fee is_pickup threshold flat has_tiers subtotal =
+    cond is_pickup (Some (pos 0))
+      (cond (at_or_above subtotal threshold) (Some (pos 0))
+        (cond has_tiers None flat))
+
+-- ---- The ledger (`money::ledger_sum`), over any entry type
+
+-- Whether `link` of the entry names `id`.
+abbrev pub names : Option ℕ → ℕ → Bool
+names None _ = false
+names (Some target) id = eqb target id
+
+-- Whether some entry of `all` names `id` as the leg that it reverses. Any entry counts, whatever its
+-- kind, as in the Rust code.
+abbrev pub reversed_in : {E : Type 0} → (E → Option ℕ) → ℕ → List E → Bool
+reversed_in link id [] = false
+reversed_in link id (r ∷ rs) = cond (names (link r) id) true (reversed_in link id rs)
+
+-- The amounts that `ledger_sum` adds, in its order: each earn leg of `entries` that no entry of `all`
+-- reverses.
+abbrev pub live_amounts :
+    {E : Type 0} → (is_earn : E → Bool) (id : E → ℕ) (link : E → Option ℕ) (amount : E → ℤ)
+    (all : List E) → List E → List ℤ
+live_amounts is_earn id link amount all [] = []
+live_amounts is_earn id link amount all (e ∷ es) =
+    cond (is_earn e && not (reversed_in link (id e) all))
+      (amount e ∷ live_amounts is_earn id link amount all es)
+      (live_amounts is_earn id link amount all es)
+
+-- Whether `all` holds an entry with this id.
+abbrev pub holds_id : {E : Type 0} → (E → ℕ) → ℕ → List E → Bool
+holds_id id target [] = false
+holds_id id target (e ∷ es) = cond (eqb (id e) target) true (holds_id id target es)
+
+-- The first entry of `all` that is an earn leg with this id, as `Iterator::find` takes it.
+abbrev pub find_earn : {E : Type 0} → (E → Bool) → (E → ℕ) → ℕ → List E → Option E
+find_earn is_earn id target [] = None
+find_earn is_earn id target (e ∷ es) =
+    cond (is_earn e && eqb (id e) target) (Some e) (find_earn is_earn id target es)
+
+-- ---- Currency codes, as the bytes of their text
+
+abbrev pub code_all : List ℕ
+code_all = 65 ∷ 76 ∷ 76 ∷ []
+
+abbrev pub code_eur : List ℕ
+code_eur = 69 ∷ 85 ∷ 82 ∷ []
+
+abbrev pub code_usd : List ℕ
+code_usd = 85 ∷ 83 ∷ 68 ∷ []

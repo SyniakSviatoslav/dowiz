@@ -1,0 +1,98 @@
+-- Facts about the specs that need no Rattle: AnTT alone checks them.
+--
+-- The worked values are the Rust code's own: each one is a test of `money.rs`, `tax.rs` or `fx.rs`,
+-- or a value measured by running a verbatim copy of the Rust function (named beside it).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleIntegers.Integer use
+    floor_div, negative_part, negsuc, pos, positive_part, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, ◌≤ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.money.specs use
+    InI128, PrefixSumsFit, eur_cents_exact, fx_exact, half_up, i128_greatest, live_amounts, ppm,
+    rust_rounding, sum_ℤ, tax_exclusive, tax_inclusive
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use Option, none as None, some as Some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- The rounding rule
+
+-- On a non-negative dividend the Rust rule is half-up.
+pub rust_rounding-nonneg : (x b : ℕ) → rust_rounding (pos x) b ≡ half_up (pos x) b
+rust_rounding-nonneg x b = refl
+
+-- On a negative one it is not, even when the exact value is a whole number: -100 000 lek at
+-- 7 500 ppm is exactly -75 000 cents, and the Rust code gives -74 999 (`money.rs` test
+-- `green_all_to_eur` pins it; a verbatim copy printed `Ok(-74999)`).
+pub rust_rounding-negative-example : eur_cents_exact (negsuc 99999) (pos 7500) ≡ negsuc 74998
+rust_rounding-negative-example = refl
+
+pub half_up-negative-example : half_up (negsuc 99999 *ℤ pos 7500 *ℤ pos 100) ppm ≡ negsuc 74999
+half_up-negative-example = refl
+
+-- ---- Worked values of the Rust tests
+
+pub eur-example-1 : eur_cents_exact (pos 1000) (pos 10000) ≡ pos 1000
+eur-example-1 = refl
+
+pub eur-example-2 : eur_cents_exact (pos 100000) (pos 7500) ≡ pos 75000
+eur-example-2 = refl
+
+pub tax-exclusive-example : tax_exclusive (pos 1000) 200000 ≡ pos 200
+tax-exclusive-example = refl
+
+pub tax-inclusive-example : tax_inclusive (pos 1200) 200000 ≡ pos 200
+tax-inclusive-example = refl
+
+pub tax-zero-example : tax_exclusive (pos 1000) 0 ≡ pos 0
+tax-zero-example = refl
+
+-- `fx.rs` header: €20.00 at 1 EUR = 97.50 ALL is 1 950 lek.
+pub fx-example : fx_exact (pos 2000) (pos 975000) ≡ pos 1950
+fx-example = refl
+
+-- ---- The unchecked `+ b / 2` of `convert_all_to_eur_cents` (money.rs:337)
+
+-- Both factors fit in an `i64` and the checked product fits in an `i128`, yet adding half the divisor
+-- does not: a verbatim copy panicked with "attempt to add with overflow" under overflow checks.
+abbrev pub overflow_amount : ℕ
+overflow_amount = 371737687963301161
+
+abbrev pub overflow_rate : ℕ
+overflow_rate = 4576915092807753696
+
+abbrev pub overflow_product : ℤ
+overflow_product = pos overflow_amount *ℤ pos overflow_rate *ℤ pos 100
+
+pub overflow-product-fits : InI128 overflow_product
+overflow-product-fits = (record { by_parts = omega }, record { by_parts = omega })
+
+pub overflow-shift-does-not-fit : InI128 (overflow_product +ℤ pos (ppm / 2)) → ⊥
+overflow-shift-does-not-fit fits = absurd (omega fits.1.by_parts)
+
+-- ---- Sums
+
+pub sum_ℤ-append : (xs ys : List ℤ) → sum_ℤ (xs ++ ys) ≡ sum_ℤ xs +ℤ sum_ℤ ys
+sum_ℤ-append [] ys = grind integers
+sum_ℤ-append (x ∷ xs) ys = grind (integers, sum_ℤ-append xs ys)
+
+-- ---- The ledger: what `ledger_sum` adds, on entries written as (id, is_earn, link, amount)
+
+abbrev pub Entry : Type 0
+Entry = ℕ × Bool × Option ℕ × ℤ
+
+abbrev pub live : List Entry → List ℤ
+live all = live_amounts (λ e. e.1) (λ e. e.0) (λ e. e.2) (λ e. e.3) all all
+
+-- An earn leg and its exact reversal net to zero.
+pub earn-and-reversal-net-zero :
+    live ((1, true, None, pos 500) ∷ (2, false, Some 1, negsuc 499) ∷ []) ≡ []
+earn-and-reversal-net-zero = refl
+
+-- An EARN entry that names another earn hides it: `ledger_append` accepts such an entry (money.rs:213-217
+-- pushes an Earn without looking at `reverses`), and `ledger_sum` then leaves out the first earn,
+-- which no reversal compensated (money.rs:256-262 asks only whether ANY entry names it).
+pub earn-naming-an-earn-hides-it :
+    live ((1, true, None, pos 500) ∷ (2, true, Some 1, pos 300) ∷ []) ≡ pos 300 ∷ []
+earn-naming-an-earn-hides-it = refl

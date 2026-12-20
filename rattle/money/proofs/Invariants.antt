@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.money.crate.given use
+    compute_line_total-given, find_earn-given, holds_id-given, is_reversed-given, ledger_sum-given
+from Rattle.money.specs use PrefixSumsFit, UnitFits, find_earn, holds_id, line_unit, live_amounts, reversed_in, sum_ℤ
+from RattleGenerated.Prelude use ℤ, ◌+ℤ◌, ◌↔◌, ◌≡◌, true, false
+use Rattle.money.types as types
+
+-- Each scan keeps: the answer over the whole slice is the answer over what is left.
+
+abbrev pub holds_id {𝓁} : holds_id-given {𝓁, _}
+holds_id = record {
+  loop-e = λ now. holds_id (λ e. e.id) now.id now.ledger.now ≡ holds_id (λ e. e.id) now.id now.e-iterator;
+}
+
+abbrev pub is_reversed {𝓁} : is_reversed-given {𝓁, _}
+is_reversed = record {
+  loop-e = λ now.
+    reversed_in (λ e. e.reverses) now.target now.ledger.now ≡ reversed_in (λ e. e.reverses) now.target now.e-iterator;
+}
+
+abbrev pub find_earn {𝓁} : find_earn-given {𝓁, _}
+find_earn = record {
+  loop-e = λ now.
+    let is_earn = λ e. elim e.kind [ types.EntryKind.Earn ↦ true | types.EntryKind.Reversal ↦ false ] in
+    find_earn is_earn (λ e. e.id) now.target now.ledger.now ≡ find_earn is_earn (λ e. e.id) now.target now.e-iterator;
+}
+
+-- The running total plus what is left to add is the whole live sum, and what is left still fits
+-- from the running total on.
+abbrev pub ledger_sum {𝓁} : ledger_sum-given {𝓁, _}
+ledger_sum = record {
+  loop-e = λ now.
+    let is_earn = λ e. elim e.kind [ types.EntryKind.Earn ↦ true | types.EntryKind.Reversal ↦ false ] in
+    let rest = live_amounts is_earn (λ e. e.id) (λ e. e.reverses) (λ e. e.amount.minor) now.ledger.now now.e-iterator in
+    let whole = live_amounts is_earn (λ e. e.id) (λ e. e.reverses) (λ e. e.amount.minor) now.ledger.now now.ledger.now in
+    (now.total +ℤ sum_ℤ rest ≡ sum_ℤ whole) × PrefixSumsFit now.total rest;
+}
+
+-- The unit so far plus the modifiers left is the whole unit price, and the whole fits exactly when
+-- what is left fits from the unit so far on.
+abbrev pub compute_line_total {𝓁} : compute_line_total-given {𝓁, _}
+compute_line_total = record {
+  loop-m = λ now.
+    (line_unit now.product_price now.modifier_prices.now ≡ line_unit now.unit now.m-iterator)
+    × (UnitFits now.product_price now.modifier_prices.now ↔ UnitFits now.unit now.m-iterator);
+}

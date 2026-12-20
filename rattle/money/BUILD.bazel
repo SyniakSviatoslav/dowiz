@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# A reference model of dowiz's money, fx and cart code in Rattle. Not part of any Cargo build or CI.
+rattle_library(
+    name = "money",
+    deps = ["@rattle//library/std"],
+)
