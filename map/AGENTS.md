@@ -13,12 +13,12 @@ source of truth; every map cites it. Read at commit `27694a89` on 2026-12-20.
 | [effects/CONTEXT.md](effects/CONTEXT.md) | "I am changing module X": what it hits in other modules; the copies kept in step |
 | [effects/modules.md](effects/modules.md) | generated: each module's size and the files of other modules that name it |
 | `modules/<name>/AGENTS.md` | one module's own map: its nouns, movements and effects |
-| `_tools/` | `consumers.py` (every generated list), `index.py` (card indexes), `links.py` (links resolve), `relink.py` |
+| `_tools/` | `consumers.py` (every generated list), `gates.py` (the gate list), `index.py` (card indexes), `links.py` (links resolve), `relink.py`, `stubs.py` |
 
 ## Modules
 
-A module whose folder does not exist under `modules/` has no map yet. Live modules have noun cards; leftover and
-ghost modules have an `AGENTS.md` and a `CONTEXT.md` only.
+Every module has a map. Live modules have noun cards and an effects index; leftover and ghost modules have an
+`AGENTS.md` and a `CONTEXT.md` only, naming their nouns in a table and the evidence for their universe.
 
 | Module | Universe | What it is | Map |
 |---|---|---|---|
@@ -38,8 +38,22 @@ ghost modules have an `AGENTS.md` and a `CONTEXT.md` only.
 | `watch` | live | the Worker `dowiz-watch`: probes, nightly evals, mail | [map](modules/watch/AGENTS.md) |
 | `gates-deploy` | live | gates, CI, deploy and rollback, evals, live probes | [map](modules/gates-deploy/AGENTS.md) |
 | `e2e` | live | browser and API flows against a running hub | [map](modules/e2e/AGENTS.md) |
-| `engine`, `apps-courier`, `wasm`, `web`, `mesh-adapter`, `adapters`, `agent-lane`, `bebop-lang`, `tools-misc`, `deploy-units`, `docs`, `agent-config`, `documents` | leftover | see [inventory.md](inventory.md) | `modules/<name>/` where it exists |
-| `loose-ts`, `packages`, `spikes-and-output` | ghost | see [inventory.md](inventory.md) | `modules/<name>/` where it exists |
+| `engine` | leftover | a field render crate; tested in CI, linked by nothing deployed | [map](modules/engine/AGENTS.md) |
+| `apps-courier` | leftover | a native courier app crate; not the deployed courier app | [map](modules/apps-courier/AGENTS.md) |
+| `wasm` | leftover | a bridge crate from the engine to JavaScript, with a demo | [map](modules/wasm/AGENTS.md) |
+| `web` | leftover | a demo UI over the kernel's wasm; a root manifest names it as a Pages output, publication not established | [map](modules/web/AGENTS.md) |
+| `mesh-adapter` | leftover | wiring to a delivery protocol kept outside this repository | [map](modules/mesh-adapter/AGENTS.md) |
+| `adapters` | leftover | payment, intake and mesh-node crates; the deployed twins are in the Worker | [map](modules/adapters/AGENTS.md) |
+| `agent-lane` | leftover | five crates for a model-driven agent beside the kernel | [map](modules/agent-lane/AGENTS.md) |
+| `bebop-lang` | leftover | a self-hosting language; its slot script, proofs and one reader are used by gates and the deploy | [map](modules/bebop-lang/AGENTS.md) |
+| `tools-misc` | leftover | the other tools; four folders are inputs to live gates | [map](modules/tools-misc/AGENTS.md) |
+| `deploy-units` | leftover | systemd units for a database process the product does not run | [map](modules/deploy-units/AGENTS.md) |
+| `docs` | leftover | documentation and design archive; the lessons' source lives here | [map](modules/docs/AGENTS.md) |
+| `agent-config` | leftover | skills, hooks and loops for coding agents | [map](modules/agent-config/AGENTS.md) |
+| `documents` | leftover | root files and small folders no other module owns; some root files feed live builds | [map](modules/documents/AGENTS.md) |
+| `loose-ts` | ghost | TypeScript left from the removed frontend | [map](modules/loose-ts/AGENTS.md) |
+| `packages` | ghost | three TypeScript packages with no workspace to build them | [map](modules/packages/AGENTS.md) |
+| `spikes-and-output` | ghost | experiments, screenshots and old reports | [map](modules/spikes-and-output/AGENTS.md) |
 
 ## Route by task
 

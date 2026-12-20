@@ -17,6 +17,7 @@ module's own `effects/CONTEXT.md`. The file lists are generated: [modules.md](mo
 | a gate, the deploy script or a workflow | every later deploy; nothing in the product | [gates-deploy](../modules/gates-deploy/AGENTS.md) |
 | `tools/evals/collect/*` | the same code runs inside `dowiz-watch` at night (`workers/watch/src/evals.js:18-21`) | [watch](../modules/watch/AGENTS.md) |
 | anything in a leftover or ghost module | nothing deployed; see its `CONTEXT.md` for who still compiles it | [inventory](../inventory.md) |
+| the parts of leftover modules that live tooling reads: `bebop-lang/tools/slot.sh`, `bebop-lang/formal/`, `tools/learn/`, `tools/deps/`, `tools/integrations/`, `tools/eqc-rs/`, `docs/learn/lessons/`, `docs/operations.md`, `rust-toolchain.toml`, `deny.toml` | a gate, the deploy script, a live crate's tests, or the lessons every app shows | [bebop-lang](../modules/bebop-lang/CONTEXT.md), [tools-misc](../modules/tools-misc/CONTEXT.md), [docs](../modules/docs/CONTEXT.md), [documents](../modules/documents/CONTEXT.md) |
 
 ## Copies kept in step by hand
 
